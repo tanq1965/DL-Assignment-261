@@ -1,0 +1,10 @@
+# Sao chép file này thành configs/paths_local.yaml (file đó bị .gitignore) rồi sửa đường dẫn
+# cho máy của bạn:   cp configs/paths_local.example.yaml configs/paths_local.yaml
+# Dùng dấu "/" kể cả trên Windows.
+acdc_raw_dir: D:/data_raw                 # thư mục chứa 2 zip ACDC gốc (ngoài repo)
+acdc_gt_zip: gt_trainval.zip
+acdc_rgb_zip: rgb_anon_trainvaltest.zip
+pack_output_dir: D:/data_packed           # nơi ghi zip con (ngoài repo)
+data_sample_dir: data_sample              # trong repo, đã ignore
+pretrained_ckpt: pretrained/model_final_v2_city.pth
+runs_dir: runs

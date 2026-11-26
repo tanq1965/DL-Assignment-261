@@ -1,0 +1,13 @@
+# Cấu hình nền cho mọi lần chạy. Các mục "CHƯA XÁC ĐỊNH" được điền ở Bước 2b
+# từ third_party_ref/ (mean/std, RGB/BGR, thang [0,1]/[0,255], độ phân giải checkpoint).
+seed: 42
+num_classes: 19          # 19 lớp Cityscapes trainId
+ignore_label: 255
+data:
+  # CHƯA XÁC ĐỊNH (Bước 2b): lấy từ code gốc CoinCheung/BiSeNet, ghi file:dòng
+  color_order: null      # rgb | bgr
+  pixel_scale: null      # 1.0 (ảnh [0,1]) | 255.0
+  mean: null
+  std: null
+  eval_size: null        # [H, W] độ phân giải đánh giá, chung cho mọi phương pháp
+  crop_size: null        # [H, W] crop khi train

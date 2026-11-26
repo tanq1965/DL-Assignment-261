@@ -1,0 +1,9 @@
+# Đường dẫn trên Colab (Linux, phân biệt hoa thường).
+cityscapes_raw_dir: /content/raw          # csDownload tải gtFine_trainvaltest.zip, leftImg8bit_trainvaltest.zip
+cityscapes_gt_zip: gtFine_trainvaltest.zip
+cityscapes_rgb_zip: leftImg8bit_trainvaltest.zip
+pack_output_dir: /content/packed
+drive_dir: /content/drive/MyDrive/DL-Assignment-261   # chứa 3 zip con
+data_dir: /content/data                   # nơi giải nén zip con mỗi phiên
+pretrained_ckpt: pretrained/model_final_v2_city.pth
+runs_dir: runs
