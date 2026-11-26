@@ -1,0 +1,14 @@
+# dữ liệu, checkpoint, log
+data/
+data_sample/
+checkpoints/
+pretrained/
+runs/
+*.pth
+*.pt
+*.zip
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
