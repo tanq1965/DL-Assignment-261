@@ -1,4 +1,6 @@
-"""Đánh giá mô hình gốc (B0) trên một tập. Hiện chỉ hỗ trợ --dataset cityscapes_val.
+"""Đánh giá mô hình gốc (B0) trên một tập: --dataset cityscapes_val (kiểm tra, có tiêu chí) hoặc
+--dataset acdc_valid (phép đo theo điều kiện, KHÔNG có ngưỡng đạt/không đạt; chỉ ACDC valid của nhóm,
+guard ACDC giữ nguyên, không allow_test).
 
 single-scale, không flip, batch 1, fp32, TF32 tắt, cudnn.benchmark=False (src/engine/runtime.py),
 eval_size từ configs/base.yaml (native -> predict_labels(input_size=None)). Cộng dồn ConfusionMatrix
@@ -13,6 +15,8 @@ import torch
 
 from _common import ROOT, load_config, setup_utf8, start_run
 from src.data.acdc_dataset import make_loader
+from src.data.acdc_dataset import ACDCDataset
+from src.data.acdc_listing import CONDITIONS, parse_rgb
 from src.data.cityscapes_val import CityscapesVal
 from src.engine.metrics import ConfusionMatrix
 from src.engine.predict import predict_labels, resolve_eval_size
@@ -46,11 +50,101 @@ def judge(value, crit):
     return "KHÔNG ĐẠT"
 
 
+def condition_counts(rgb_paths):
+    cnt = {c: 0 for c in CONDITIONS}
+    for p in rgb_paths:
+        cnt[parse_rgb(p)["cond"]] += 1
+    return cnt
+
+
+def summarize_cm(cm):
+    r = cm.compute()
+    return {"miou": r["miou"], "iou": r["iou"], "n_classes_in_mean": r["n_classes_in_mean"], "pixel_acc": r["pixel_acc"]}
+
+
+def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm):
+    """ACDC valid của nhóm (acdc_valid.txt), batch 1, không xáo trộn; điều kiện lấy từ ds.rgb_paths[i].
+    Tích luỹ confusion matrix tổng và riêng từng điều kiện. Phép đo, không có ngưỡng."""
+    root = paths["acdc_trainval_root"]
+    lst = ROOT / ec["list"]
+    ds = ACDCDataset(root, lst, cfg["data"], "eval", seed=cfg["seed"], ignore_label=cfg["ignore_label"])  # guard ACDC bật
+    listing = [l.strip() for l in lst.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert ds.rgb_paths == listing, "thứ tự ds.rgb_paths khác thứ tự dòng trong list"
+    cnt = condition_counts(ds.rgb_paths)
+    lg.log(f"{len(ds)} ảnh từ {ec['list']}; số ảnh mỗi điều kiện: {cnt}")
+    if len(ds) != ec["expected_n_images"] or cnt != ec["expected_per_condition"]:
+        lg.log(f"DỪNG: số ảnh {len(ds)} / theo điều kiện {cnt} khác kỳ vọng "
+               f"{ec['expected_n_images']} / {ec['expected_per_condition']}")
+        raise SystemExit(3)
+    assert ec["batch_size"] == 1
+    dl = make_loader(ds, 1, False, cfg["seed"], num_workers=cfg["data"]["num_workers"])
+    lg.log(f"num_workers={cfg['data']['num_workers']}; root={root}")
+    n, ign = cfg["num_classes"], cfg["ignore_label"]
+    cm = ConfusionMatrix(n, ign)
+    cms = {c: ConfusionMatrix(n, ign) for c in CONDITIONS}
+    guard = VramGuard.from_config(cfg["runtime"], log=lg.log) if dev == "cuda" else None
+    if dev == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    shapes, t_model = set(), 0.0
+    t0 = time.perf_counter()
+    for i, (x, y) in enumerate(dl):
+        cond = parse_rgb(ds.rgb_paths[i])["cond"]
+        x = x.to(dev)
+        shapes.add(tuple(x.shape[2:]))
+        if dev == "cuda":
+            torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        pred = predict_labels(net, x, y.shape[1:], cfg["data"], input_size)
+        if dev == "cuda":
+            torch.cuda.synchronize()
+        t_model += time.perf_counter() - t1
+        cm.update(pred, y)
+        cms[cond].update(pred, y)
+        if guard:
+            guard.check(i + 1)
+        if (i + 1) % ec["log_every"] == 0 or i + 1 == len(ds):
+            lg.log(f"{i+1}/{len(ds)} mIoU(tạm)={cm.compute()['miou']*100:.2f} {time.perf_counter()-t0:.1f}s")
+    total = time.perf_counter() - t0
+    tot = summarize_cm(cm)
+    per = {c: summarize_cm(cms[c]) for c in CONDITIONS}
+    assert torch.equal(cm.mat, sum(cms[c].mat for c in CONDITIONS)), "ma trận tổng != tổng ma trận điều kiện"
+    lg.log(f"kích thước ảnh vào: {sorted(shapes)}")
+    lg.log(f"{'lớp':<14} {'tổng':>7} " + " ".join(f"{c:>7}" for c in CONDITIONS))
+
+    def f(v):
+        return "    nan" if v != v else f"{v*100:7.2f}"
+    for k, name in enumerate(CLASS_NAMES):
+        lg.log(f"{name:<14} {f(tot['iou'][k])} " + " ".join(f(per[c]["iou"][k]) for c in CONDITIONS))
+    lg.log(f"mIoU chuẩn TỔNG ({len(ds)} ảnh)={tot['miou']*100:.2f} n_classes_in_mean={tot['n_classes_in_mean']} "
+           f"pixel_acc={tot['pixel_acc']*100:.2f}")
+    for c in CONDITIONS:
+        lg.log(f"mIoU {c} ({cnt[c]} ảnh)={per[c]['miou']*100:.2f} n_classes_in_mean={per[c]['n_classes_in_mean']} "
+               f"pixel_acc={per[c]['pixel_acc']*100:.2f}")
+    mem = {}
+    if dev == "cuda":
+        mem = {"max_allocated_gib": torch.cuda.max_memory_allocated() / 2**30,
+               "max_reserved_gib": torch.cuda.max_memory_reserved() / 2**30}
+    lg.log(f"thời gian tổng={total:.1f}s; thời gian mô hình={t_model:.1f}s ({t_model/len(ds):.3f}s/ảnh); {mem}")
+    lg.log("PHÉP ĐO (không có ngưỡng đạt/không đạt). Lưu ý: night chỉ có một recording (phương sai).")
+    lg.save_metrics({
+        "dataset": a.dataset, "list": ec["list"], "n_images": len(ds), "n_per_condition": cnt,
+        "checkpoint": paths["pretrained_ckpt"], "checkpoint_sha256": sha, "head_mid_chan": hm,
+        "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes),
+        "miou": tot["miou"], "iou": dict(zip(CLASS_NAMES, tot["iou"])), "pixel_acc": tot["pixel_acc"],
+        "n_classes_in_mean": tot["n_classes_in_mean"],
+        "per_condition": {c: {"n_images": cnt[c], "miou": per[c]["miou"], "iou": dict(zip(CLASS_NAMES, per[c]["iou"])),
+                              "pixel_acc": per[c]["pixel_acc"], "n_classes_in_mean": per[c]["n_classes_in_mean"],
+                              "confusion_matrix": cms[c].mat.tolist()} for c in CONDITIONS},
+        "total_sec": total, "model_sec": t_model, **mem,
+        "confusion_matrix": cm.mat.tolist(), "runtime": cfg["runtime"], "verdict": None,
+    })
+
+
 def main():
     setup_utf8()
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(ROOT / "configs" / "eval_b0_cityscapes.yaml"))
-    ap.add_argument("--dataset", required=True, choices=["cityscapes_val"])
+    ap.add_argument("--dataset", required=True, choices=["cityscapes_val", "acdc_valid"])
     a = ap.parse_args()
     ec = load_config(a.config)
     assert ec["dataset"] == a.dataset, f"config dành cho {ec['dataset']}, không phải {a.dataset}"
@@ -73,6 +167,9 @@ def main():
     lg.log(f"head_mid_chan={hm}; net.training={net.training} aux_mode={net.aux_mode}")
     input_size = resolve_eval_size(cfg["data"]["eval_size"])
     lg.log(f"eval_size={cfg['data']['eval_size']} -> input_size={input_size} (làm tròn bội {cfg['data']['eval_round_divisor']})")
+
+    if a.dataset == "acdc_valid":
+        return run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm)
 
     ds = CityscapesVal(paths["cityscapes_root"], ROOT / ec["list"], cfg["data"], cfg["ignore_label"])
     assert len(ds) == ec["expected_n_images"], f"{len(ds)} ảnh != {ec['expected_n_images']}"
