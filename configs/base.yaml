@@ -2,6 +2,8 @@
 seed: 42
 num_classes: 19          # third_party_ref/bisenetv2_city.py:5 (n_cats=19), cityscapes_cv2.py:63
 ignore_label: 255        # third_party_ref/cityscapes_cv2.py:64
+model:
+  head_mid_chan: 1024    # checkpoint release 0.0.0 có head 1024; code master là 256 (bisenetv2.py:323)
 data:
   color_order: rgb       # cv2.imread (BGR) rồi đảo [:, :, ::-1] -> RGB: third_party_ref/base_dataset.py:51
   pixel_scale: 255.0     # chia 255 trước khi chuẩn hoá: third_party_ref/transform_cv2.py:153
