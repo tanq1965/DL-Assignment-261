@@ -71,3 +71,12 @@ class VramGuard:
                 self.log(msg)
             raise RuntimeError(msg)
         return r
+
+
+def sha256_file(path, chunk=1 << 20):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(chunk), b""):
+            h.update(b)
+    return h.hexdigest()
