@@ -20,5 +20,10 @@ data:
   align_corners: true    # resize đầu vào và upsample logits: third_party_ref/evaluate.py:157-158, 162-163
   eval_round_divisor: 32 # làm tròn kích thước đầu vào lên bội của 32: third_party_ref/evaluate.py:28-29, 156
   num_workers: 0         # augmentation phụ thuộc num_workers (mỗi worker reseed): ghi lại và log mỗi lần chạy; src/data/acdc_dataset.py:make_loader
-  eval_size: null        # [H, W] CHƯA CHỐT: sẽ quyết định sau khi đo bộ nhớ/thời gian trên ảnh train; KHÔNG tự điền
+  eval_size: native      # kích thước gốc của ảnh, làm tròn bội 32; không phải null. Cũng nhận [H, W]. Ánh xạ: src/engine/predict.py:resolve_eval_size
   # IoU: công thức chuẩn TP/(TP+FP+FN), KHÁC third_party_ref/evaluate.py:93 (có "+1"); cố định trong src/engine/metrics.py, không cấu hình được
+runtime:                 # src/engine/runtime.py; mọi script chạy thật gọi setup_runtime
+  deterministic: false   # torch.use_deterministic_algorithms; tắt mặc định (xem runtime.py)
+  vram_guard_gib: null   # ngưỡng max_memory_reserved (GiB); null = 90% tổng VRAM của GPU (get_device_properties)
+  vram_guard_first_steps: 5   # kiểm ở mỗi bước trong ngần ấy bước đầu
+  vram_guard_every: 50        # rồi kiểm định kỳ mỗi ngần ấy bước

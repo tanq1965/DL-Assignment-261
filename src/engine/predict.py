@@ -8,6 +8,16 @@ import torch
 from src.data.transforms import resize_for_model, upsample_logits
 
 
+def resolve_eval_size(value):
+    """data.eval_size -> input_size cho predict_labels. "native" -> None (kích thước gốc, làm tròn bội 32);
+    [H, W] -> [H, W]. null/giá trị khác -> ValueError (eval_size phải được khai báo rõ)."""
+    if isinstance(value, str) and value == "native":
+        return None
+    if isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(v, int) and v > 0 for v in value):
+        return [int(v) for v in value]
+    raise ValueError(f"data.eval_size không hợp lệ: {value!r} (dùng 'native' hoặc [H, W])")
+
+
 @torch.no_grad()
 def predict_labels(net, imgs, out_size, data_cfg, input_size=None):
     """imgs [N,3,H,W] đã chuẩn hoá. Trả về nhãn dự đoán [N, *out_size] int64.

@@ -1,0 +1,51 @@
+# Đo bộ nhớ/thời gian (Bước 3b). Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả.
+# Chỉ dùng data_sample/ (train). Seed, crop, mean/std lấy từ configs/base.yaml.
+# Phép đo, không phải kết quả huấn luyện/đánh giá. KHÔNG điền data.eval_size ở đây.
+dtype: fp32                  # không autocast
+cudnn_benchmark: false
+allow_tf32: false            # tắt TF32 (cudnn + matmul) để đo fp32 thật; ghi vào log
+device: cuda                 # phần eval/train; phần data chỉ CPU
+
+eval:
+  batch_size: 1
+  warmup: 3                  # lần chạy bỏ đi trước khi đo (mỗi phương án)
+  n_images_gpu: 12           # toàn bộ data_sample
+  n_images_cpu: 3
+  options:                   # input_size đưa vào predict_labels (null = kích thước ảnh); mạng nhận kích thước làm tròn lên bội 32
+    E1: {nominal: [1080, 1920], input_size: null}          # vào mạng 1088x1920
+    E2: {nominal: [1024, 2048], input_size: [1024, 2048]}  # BỊ LOẠI (méo ~12,5%), vẫn đo để tham khảo
+    E3: {nominal: [512, 1024],  input_size: [512, 1024]}
+    E4: {nominal: [540, 960],   input_size: [540, 960]}    # vào mạng THỰC TẾ 544x960 (540 làm tròn lên bội 32)
+  excluded: [E2]
+  # TIÊU CHÍ CHỌN eval_size (ghi trước; chỉ dựa trên reserved và trung bình; người dùng quyết định cuối cùng):
+  #   chọn E1 nếu max_memory_RESERVED <= 3,0 GiB VÀ thời gian trung bình qua 12 ảnh <= 1,0 s/ảnh trên GPU; nếu không thì E4.
+  #   Báo cả allocated lẫn reserved, cả trung bình lẫn lớn nhất, nhưng tiêu chí chỉ dùng reserved và trung bình.
+  criterion:
+    option_if_pass: E1
+    option_otherwise: E4
+    max_reserved_gib: 3.0
+    max_mean_sec_per_image: 1.0
+  spread_warn_ratio: 1.5     # lớn nhất / nhỏ nhất > 1,5 thì báo; KHÔNG chạy lại để chọn số đẹp
+
+train:
+  crop: [512, 1024]          # = data.crop_size trong base.yaml (TrainTransform)
+  batch_sizes: [2, 4, 8]     # tăng dần, dừng khi OOM
+  warmup_steps: 3
+  measure_steps: 10
+  optimizer: AdamW
+  lr: 1.0e-4
+  weight_decay: 0.0
+  aux_weight: 1.0
+  # Cấu hình đo:
+  #   full:          toàn bộ tham số train
+  #   head_aux_only: chỉ head + 4 đầu phụ trainable, còn lại requires_grad=False, mô hình vẫn .train()
+  #                  (BN của phần đông băng vẫn ở chế độ train). KHÔNG phải B2/B3, chỉ là mốc dưới về bộ nhớ.
+  configs: [full, head_aux_only]
+  prepared_samples: 8        # crop dựng sẵn trong RAM (seed cố định), đo thuần tính toán
+  spread_warn_ratio: 1.5
+
+data:                        # --part data: CHỈ CPU, tham khảo, không có ngưỡng
+  batch_sizes: [2, 4, 8]
+  num_workers: [0, 2]
+  warmup_batches: 3
+  measure_batches: 10
