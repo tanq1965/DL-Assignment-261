@@ -1,13 +1,22 @@
-# Cấu hình nền cho mọi lần chạy. Các mục "CHƯA XÁC ĐỊNH" được điền ở Bước 2b
-# từ third_party_ref/ (mean/std, RGB/BGR, thang [0,1]/[0,255], độ phân giải checkpoint).
+# Cấu hình nền cho mọi lần chạy. Nguồn: third_party_ref/ (repo CoinCheung/BiSeNet); các điểm khác repo gốc là đề xuất của nhóm, xem docs/protocol.md.
 seed: 42
-num_classes: 19          # 19 lớp Cityscapes trainId
-ignore_label: 255
+num_classes: 19          # third_party_ref/bisenetv2_city.py:5 (n_cats=19), cityscapes_cv2.py:63
+ignore_label: 255        # third_party_ref/cityscapes_cv2.py:64
 data:
-  # CHƯA XÁC ĐỊNH (Bước 2b): lấy từ code gốc CoinCheung/BiSeNet, ghi file:dòng
-  color_order: null      # rgb | bgr
-  pixel_scale: null      # 1.0 (ảnh [0,1]) | 255.0
-  mean: null
-  std: null
-  eval_size: null        # [H, W] độ phân giải đánh giá, chung cho mọi phương pháp
-  crop_size: null        # [H, W] crop khi train
+  color_order: rgb       # cv2.imread (BGR) rồi đảo [:, :, ::-1] -> RGB: third_party_ref/base_dataset.py:51
+  pixel_scale: 255.0     # chia 255 trước khi chuẩn hoá: third_party_ref/transform_cv2.py:153
+  mean: [0.3257, 0.3690, 0.3223]   # kênh RGB: third_party_ref/bisenetv2_city.py:17 (thứ tự: transform_cv2.py:144)
+  std: [0.2112, 0.2148, 0.2115]    # third_party_ref/bisenetv2_city.py:18
+  crop_size: [512, 1024] # [H, W] crop khi train: third_party_ref/bisenetv2_city.py:16
+  scale_range: [0.25, 2.0]  # scale ngẫu nhiên nhân kích thước ảnh gốc: bisenetv2_city.py:15, transform_cv2.py:50-53
+  hflip_p: 0.5           # xác suất lật (viết lại logic thẳng, không theo logic đảo của gốc transform_cv2.py:81: gốc lật khi random >= p, ở đây lật khi random < p)
+  color_jitter:          # có trong gốc (transform_cv2.py:180-184, 0.4/0.4/0.4); TẮT mặc định (GIẢ THUYẾT, chưa đo: jitter màu/độ sáng có thể xoá tín hiệu điều kiện thời tiết); công tắc trong config
+    enabled: false
+    brightness: 0.4
+    contrast: 0.4
+    saturation: 0.4
+  align_corners: true    # resize đầu vào và upsample logits: third_party_ref/evaluate.py:157-158, 162-163
+  eval_round_divisor: 32 # làm tròn kích thước đầu vào lên bội của 32: third_party_ref/evaluate.py:28-29, 156
+  num_workers: 0         # augmentation phụ thuộc num_workers (mỗi worker reseed): ghi lại và log mỗi lần chạy; src/data/acdc_dataset.py:make_loader
+  eval_size: null        # [H, W] CHƯA CHỐT: sẽ quyết định sau khi đo bộ nhớ/thời gian trên ảnh train; KHÔNG tự điền
+  # IoU: công thức chuẩn TP/(TP+FP+FN), KHÁC third_party_ref/evaluate.py:93 (có "+1"); cố định trong src/engine/metrics.py, không cấu hình được

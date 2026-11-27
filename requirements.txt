@@ -7,3 +7,4 @@ numpy
 Pillow
 PyYAML
 pytest
+opencv-python-headless  # không ghim. Máy cục bộ: cv2 4.12.0. Trên Colab dùng cv2 có sẵn, không cài đè.
