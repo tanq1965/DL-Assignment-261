@@ -104,7 +104,9 @@ def test_state_dict_shapes_match_real_checkpoint():
     if not ck.exists():
         pytest.skip("pretrained/model_final_v2_city.pth khong ton tai (file bi gitignore, chi co tren may co checkpoint)")
     sd = torch.load(ck, map_location="cpu", weights_only=True)
-    msd = build_model(19, "train", head_mid_chan=1024).state_dict()
+    from src.engine.config import load_config
+    hm = load_config(Path(__file__).resolve().parents[1] / "configs" / "base.yaml")["model"]["head_mid_chan"]
+    msd = build_model(19, "train", head_mid_chan=hm).state_dict()
     assert set(msd) == set(sd) and len(sd) == 383
     bad = [k for k in sd if tuple(sd[k].shape) != tuple(msd[k].shape)]
     assert not bad, bad
