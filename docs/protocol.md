@@ -54,6 +54,4 @@ chỉ áp `trans_func` (`base_dataset.py:45-47`). Batch size eval là `cfg.eval_
 
 ## Độ phân giải eval
 
-Khoá `data.eval_size` trong `configs/base.yaml` hiện là `null`; giá trị được điền sau khi đo
-bộ nhớ và thời gian trên ảnh train. Các phương án: ảnh gốc 1080x1920 (làm tròn thành
-1088x1920), 1024x2048, 512x1024, 540x960. Dùng cùng một giá trị cho mọi phương pháp.
+Ảnh được đưa vào mạng ở kích thước gốc, làm tròn mỗi chiều lên bội của 32 (ACDC 1080x1920 thành 1088x1920; Cityscapes 1024x2048 giữ nguyên). Khoá `data.eval_size` trong `configs/base.yaml` là `native`. Cùng quy tắc cho mọi phương pháp. Logits được upsample về kích thước nhãn gốc trước khi argmax.
