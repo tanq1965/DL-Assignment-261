@@ -13,5 +13,5 @@ def test_base_config():
 
 
 def test_paths_configs():
-    assert "acdc_raw_dir" in load_config(ROOT / "configs" / "paths_local.yaml")
+    assert "acdc_raw_dir" in load_config(ROOT / "configs" / "paths_local.example.yaml")
     assert "cityscapes_raw_dir" in load_config(ROOT / "configs" / "paths_colab.yaml")
