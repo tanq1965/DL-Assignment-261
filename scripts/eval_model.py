@@ -18,6 +18,8 @@ from src.data.acdc_dataset import make_loader
 from src.data.acdc_dataset import ACDCDataset
 from src.data.acdc_listing import CONDITIONS, parse_rgb
 from src.data.cityscapes_val import CityscapesVal
+from src.engine.adabn import load_bn_stats, sha256_file as _sha
+from src.engine.measure import net_input_size
 from src.engine.metrics import ConfusionMatrix
 from src.engine.predict import predict_labels, resolve_eval_size
 from src.engine.runtime import VramGuard, setup_runtime, sha256_file
@@ -50,6 +52,19 @@ def judge(value, crit):
     return "KHÔNG ĐẠT"
 
 
+def maybe_load_bn_stats(net, ec, lg):
+    """Nếu config có model.bn_stats: nạp thống kê BN (AdaBN) vào net, trả (đường dẫn, sha256); không thì (None, None)
+    và net giữ nguyên thống kê checkpoint (B0)."""
+    rel = (ec.get("model") or {}).get("bn_stats")
+    if not rel:
+        return None, None
+    path = ROOT / rel
+    sha = _sha(path)
+    load_bn_stats(net, path)
+    lg.log(f"bn_stats={rel} sha256={sha} (đã nạp vào mọi BN, strict)")
+    return rel, sha
+
+
 def condition_counts(rgb_paths):
     cnt = {c: 0 for c in CONDITIONS}
     for p in rgb_paths:
@@ -62,7 +77,7 @@ def summarize_cm(cm):
     return {"miou": r["miou"], "iou": r["iou"], "n_classes_in_mean": r["n_classes_in_mean"], "pixel_acc": r["pixel_acc"]}
 
 
-def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm):
+def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn=(None, None)):
     """ACDC valid của nhóm (acdc_valid.txt), batch 1, không xáo trộn; điều kiện lấy từ ds.rgb_paths[i].
     Tích luỹ confusion matrix tổng và riêng từng điều kiện. Phép đo, không có ngưỡng."""
     root = paths["acdc_trainval_root"]
@@ -85,12 +100,13 @@ def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm):
     guard = VramGuard.from_config(cfg["runtime"], log=lg.log) if dev == "cuda" else None
     if dev == "cuda":
         torch.cuda.reset_peak_memory_stats()
-    shapes, t_model = set(), 0.0
+    shapes, net_shapes, t_model = set(), set(), 0.0
     t0 = time.perf_counter()
     for i, (x, y) in enumerate(dl):
         cond = parse_rgb(ds.rgb_paths[i])["cond"]
         x = x.to(dev)
         shapes.add(tuple(x.shape[2:]))
+        net_shapes.add(tuple(net_input_size(input_size, x.shape[2:], cfg['data']['eval_round_divisor'])))
         if dev == "cuda":
             torch.cuda.synchronize()
         t1 = time.perf_counter()
@@ -108,7 +124,7 @@ def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm):
     tot = summarize_cm(cm)
     per = {c: summarize_cm(cms[c]) for c in CONDITIONS}
     assert torch.equal(cm.mat, sum(cms[c].mat for c in CONDITIONS)), "ma trận tổng != tổng ma trận điều kiện"
-    lg.log(f"kích thước ảnh vào: {sorted(shapes)}")
+    lg.log(f"kích thước ảnh vào: {sorted(shapes)}; kích thước vào mạng sau làm tròn bội {cfg['data']['eval_round_divisor']}: {sorted(net_shapes)}")
     lg.log(f"{'lớp':<14} {'tổng':>7} " + " ".join(f"{c:>7}" for c in CONDITIONS))
 
     def f(v):
@@ -129,7 +145,8 @@ def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm):
     lg.save_metrics({
         "dataset": a.dataset, "list": ec["list"], "n_images": len(ds), "n_per_condition": cnt,
         "checkpoint": paths["pretrained_ckpt"], "checkpoint_sha256": sha, "head_mid_chan": hm,
-        "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes),
+        "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes), "net_input_shapes": sorted(net_shapes),
+        "bn_stats": bn[0], "bn_stats_sha256": bn[1],
         "miou": tot["miou"], "iou": dict(zip(CLASS_NAMES, tot["iou"])), "pixel_acc": tot["pixel_acc"],
         "n_classes_in_mean": tot["n_classes_in_mean"],
         "per_condition": {c: {"n_images": cnt[c], "miou": per[c]["miou"], "iou": dict(zip(CLASS_NAMES, per[c]["iou"])),
@@ -165,11 +182,12 @@ def main():
     hm = cfg["model"]["head_mid_chan"]
     net = load_eval_model(ckpt, cfg["num_classes"], hm).to(dev)
     lg.log(f"head_mid_chan={hm}; net.training={net.training} aux_mode={net.aux_mode}")
+    bn = maybe_load_bn_stats(net, ec, lg)
     input_size = resolve_eval_size(cfg["data"]["eval_size"])
     lg.log(f"eval_size={cfg['data']['eval_size']} -> input_size={input_size} (làm tròn bội {cfg['data']['eval_round_divisor']})")
 
     if a.dataset == "acdc_valid":
-        return run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm)
+        return run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn)
 
     ds = CityscapesVal(paths["cityscapes_root"], ROOT / ec["list"], cfg["data"], cfg["ignore_label"])
     assert len(ds) == ec["expected_n_images"], f"{len(ds)} ảnh != {ec['expected_n_images']}"
@@ -181,12 +199,13 @@ def main():
     guard = VramGuard.from_config(cfg["runtime"], log=lg.log) if dev == "cuda" else None
     if dev == "cuda":
         torch.cuda.reset_peak_memory_stats()
-    shapes, t_model = set(), 0.0
+    shapes, net_shapes, t_model = set(), set(), 0.0
     t0 = time.perf_counter()
     for i, (x, y, h) in enumerate(dl, 1):
         raw_hist += h.sum(0)
         x = x.to(dev)
         shapes.add(tuple(x.shape[2:]))
+        net_shapes.add(tuple(net_input_size(input_size, x.shape[2:], cfg['data']['eval_round_divisor'])))
         if dev == "cuda":
             torch.cuda.synchronize()
         t1 = time.perf_counter()
@@ -209,7 +228,7 @@ def main():
     lg.log(f"giá trị nhãn thô (trước ánh xạ) trên {len(ds)} nhãn: {raw_vals}")
     if extra:
         lg.log(f"CẦN HỎI: có giá trị nhãn thô ngoài 0..{ec['expected_raw_label_values_max']}: {extra}")
-    lg.log(f"kích thước ảnh vào: {sorted(shapes)}")
+    lg.log(f"kích thước ảnh vào: {sorted(shapes)}; kích thước vào mạng sau làm tròn bội {cfg['data']['eval_round_divisor']}: {sorted(net_shapes)}")
     lg.log(f"{'lớp':<14} {'IoU':>7} {'IoU+1':>7}")
     for n, a_, b_ in zip(CLASS_NAMES, res["iou"], ious1):
         lg.log(f"{n:<14} {a_*100:7.2f} {b_*100:7.2f}")
@@ -225,7 +244,8 @@ def main():
     lg.log(f"TIÊU CHÍ GHI TRƯỚC: mIoU+1={m1p:.2f} pass={crit['pass']} review={crit['review']} -> {verdict}")
     lg.save_metrics({
         "dataset": a.dataset, "n_images": len(ds), "checkpoint": paths["pretrained_ckpt"], "checkpoint_sha256": sha,
-        "head_mid_chan": hm, "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes),
+        "head_mid_chan": hm, "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes), "net_input_shapes": sorted(net_shapes),
+        "bn_stats": bn[0], "bn_stats_sha256": bn[1],
         "miou": res["miou"], "miou_plus1": m1, "iou": dict(zip(CLASS_NAMES, res["iou"])),
         "iou_plus1": dict(zip(CLASS_NAMES, ious1)), "pixel_acc": res["pixel_acc"],
         "n_classes_in_mean": res["n_classes_in_mean"], "reference_miou_plus1": ref,
