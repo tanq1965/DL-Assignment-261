@@ -1,0 +1,41 @@
+# B1-exact: AdaBN gộp chính xác THEO TỪNG TẦNG trên tập con mỗi ảnh thứ 4 của acdc_train (300 ảnh), KHÔNG nhãn.
+# Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả. Không tham số nào được train. Một bộ thống kê chung cho 4 điều kiện.
+# Thuật toán: 54 BN trên đường forward xử lý lần lượt theo thứ tự thực thi; lượt k thu mean/phương sai gộp (float64,
+# phương sai không chệch n-1) của đầu vào BN thứ k rồi thoát sớm; các BN trước đó dùng thống kê đã chốt.
+# Tiền xử lý: EvalTransform native + làm tròn bội 32 như predict_labels (eval_size lấy từ configs/base.yaml), không
+# augmentation, không shuffle, torch.no_grad, VramGuard bật. Mọi lượt cùng một tập con, cùng thứ tự batch.
+name: adapt_bn
+list: splits/acdc_train.txt       # KHÔNG dùng acdc_valid / ACDC val / test
+subset_stride: 4                  # dòng chỉ số 0, 4, 8, ... theo thứ tự listing
+expected_n_images: 300
+batch_size: 2
+num_workers: 2
+# Quy tắc chọn ghi trước (đơn giản nhất mà tổng thời gian ước lượng main + S3 <= 30 phút): DataLoader mới mỗi lượt,
+# rồi persistent_workers, rồi cache uint8. Số đo (scratchpad, GPU RTX 3050): DataLoader mới mỗi lượt ~23-31 s/lượt
+# (main ~23 phút + S3 ~10-12 phút > 30), persistent_workers ~12,5 s dữ liệu/lượt (main ~12 phút + S3 ~2-3 phút).
+persistent_workers: true          # MỘT DataLoader duyệt lại mỗi lượt; thứ tự cố định
+device: cuda
+dtype: fp32
+method: exact
+
+exact:
+  # Cố định. Ghi trước ra bn_stats.unverified.pt (file tạm rồi đổi tên nguyên tử); CHỈ KHI S7 đạt mới đổi tên nguyên tử
+  # thành bn_stats.pt. S7 vượt dung sai: giữ unverified để điều tra, KHÔNG tạo bn_stats.pt, log CẦN HỎI, thoát mã 4.
+  # Từ chối bắt đầu nếu thư mục đã có bn_stats.pt hoặc bn_stats.unverified.pt. S3 không ghi gì vào thư mục này.
+  out_dir: runs/bn_stats/b1_adabn_exact
+
+determinism_check:                # S3: chạy thích nghi hai lần trên 20 ảnh đầu của tập con (10 batch), so bn_stats
+  n_images: 20
+  # ĐẠT nếu bằng từng bit; nếu không, ĐẠT theo dung sai khi max_tensor max|a-b| / max(max|a|, 1e-12) <= rel_tol; lớn hơn => CẦN HỎI.
+  rel_tol: 1.0e-6
+
+s7:                               # sau khi chốt cả 54 BN: một lượt forward đủ, thu thống kê gộp đầu vào mọi BN, so với đã lưu
+  # phương sai |v_thu - v_lưu|/(v_lưu + eps), mean |m_thu - m_lưu|/sqrt(v_lưu + eps); max qua 54 BN <= rel_tol là ĐẠT; lớn hơn => CẦN HỎI.
+  rel_tol: 1.0e-5
+
+s8:                               # chỉ báo cáo, không ngưỡng: khác biệt theo nhóm giữa exact và các bản đã lưu
+  momentum: runs/bn_stats/b1_adabn_momentum/bn_stats.pt
+  pooled1: runs/bn_stats/b1_adabn_pooled1/bn_stats.pt
+
+expected_forward_bn: 54
+expected_total_bn: 62

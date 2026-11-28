@@ -3,6 +3,10 @@
 Phương pháp dùng: B1 CHÍNH = adapt_momentum (momentum=None, một lượt); độ nhạy "pooled1" =
 adapt_momentum_pooled1: cùng MỘT lượt đó, hook thêm cộng dồn mean/phương sai gộp chính xác (không đổi hành vi BN).
 
+B1-exact = adapt_exact: AdaBN gộp chính xác THEO TỪNG TẦNG theo thứ tự thực thi (execution_order); mỗi lượt chỉ thu
+thống kê của MỘT BN rồi thoát sớm (StopForward), các BN đứng trước dùng thống kê đã chốt; verify_exact (S7) kiểm lại
+bằng một lượt forward đủ.
+
 Phương pháp KHÔNG dùng (còn trong mã và test, KHÔNG đưa vào adapt_bn.py):
   pooled   (lặp điểm bất động; không hội tụ trong thử nghiệm sơ bộ trên 12 ảnh (phương sai tương đối nổ từ 1e10), không dùng): thống kê GỘP CHÍNH XÁC. Lượt t: mọi BN ở eval với thống kê hiện
            tại (lượt 0 = checkpoint); forward_pre_hook trên mỗi BN thuộc đường forward cộng dồn theo kênh bằng
@@ -323,3 +327,198 @@ def compare_groups(pooled, mom, eps_by_name, groups=("detail", "segment", "bga",
         out[g] = {"n_channels": int(vr.numel()), "var_rel_median": float(vr.median()), "var_rel_max": float(vr.max()),
                   "mean_rel_median": float(mr.median()), "mean_rel_max": float(mr.max())}
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------
+# B1-exact: AdaBN gộp chính xác THEO TỪNG TẦNG (theo thứ tự thực thi của forward).
+# ---------------------------------------------------------------------------------------------------------
+class StopForward(Exception):
+    """Ngoại lệ riêng để thoát sớm khỏi forward ngay sau khi thu xong đầu vào của một BN."""
+
+
+@torch.no_grad()
+def execution_order(net, example_inputs, names=None):
+    """Thứ tự các BN (trong `names`) được gọi trong một forward, xác định bằng pre-hook ghi tên.
+
+    Chạy forward với từng tensor trong example_inputs (nên có kích thước khác nhau). Mỗi BN phải được gọi đúng MỘT lần
+    mỗi forward và thứ tự phải giống nhau giữa các forward; không thì RuntimeError. Hook luôn được gỡ. Không đổi
+    chế độ train/eval của mô hình (người gọi đặt net.eval() trước)."""
+    names = names if names is not None else forward_bn_names(net)
+    mods = bn_modules(net)
+    orders = []
+    for x in example_inputs:
+        seen = []
+        handles = [mods[n].register_forward_pre_hook(lambda m, a, n=n: seen.append(n)) for n in names]
+        try:
+            net(x)
+        finally:
+            for h in handles:
+                h.remove()
+        if len(seen) != len(set(seen)):
+            dup = sorted({n for n in seen if seen.count(n) > 1})
+            raise RuntimeError(f"BN được gọi nhiều hơn một lần trong một forward: {dup[:5]}")
+        if set(seen) != set(names):
+            raise RuntimeError(f"BN trong danh sách nhưng không chạy: {sorted(set(names) - set(seen))[:5]}; "
+                               f"chạy ngoài danh sách: {sorted(set(seen) - set(names))[:5]}")
+        orders.append(seen)
+    if any(o != orders[0] for o in orders):
+        raise RuntimeError("thứ tự thực thi BN khác nhau giữa các forward")
+    return orders[0]
+
+
+@torch.no_grad()
+def collect_bn_input_stats(net, name, batches, prepare, guard=None, chunk=16):
+    """Mean và phương sai GỘP KHÔNG chệch (n-1), float64, của đầu vào BN `name` trên mọi phần tử của mọi batch.
+
+    Gắn MỘT pre-hook riêng lên BN đó; sau khi cộng dồn đầu vào của mỗi batch, hook ném StopForward để thoát khỏi
+    forward (các tầng sau không chạy). Ổn định số: trừ giá trị tham chiếu theo kênh = mean của batch đầu tiên trước
+    khi cộng tổng và tổng bình phương. Không đổi buffer, chế độ train/eval hay hook khác; hook của hàm này luôn
+    được gỡ. Trả về (mean, var, số phần tử mỗi kênh = số ảnh x số điểm ảnh, số lần hook được gọi)."""
+    mod = bn_modules(net)[name]
+    acc = {"s1": None, "s2": None, "ref": None, "n": 0, "calls": 0}
+
+    def hook(m, args):
+        x = args[0]
+        if acc["calls"] == 0:
+            z = torch.zeros(x.shape[1], dtype=torch.float64, device=x.device)
+            acc["s1"], acc["s2"], acc["ref"] = z.clone(), z.clone(), z.clone()
+        first = acc["calls"] == 0
+        for c0 in range(0, x.shape[1], chunk):
+            c1 = min(c0 + chunk, x.shape[1])
+            d = x[:, c0:c1].double()
+            if first:
+                acc["ref"][c0:c1] = d.mean(dim=(0, 2, 3))
+            d = d - acc["ref"][c0:c1].view(1, -1, 1, 1)
+            acc["s1"][c0:c1] += d.sum(dim=(0, 2, 3))
+            acc["s2"][c0:c1] += (d * d).sum(dim=(0, 2, 3))
+        acc["n"] += x.shape[0] * x.shape[2] * x.shape[3]
+        acc["calls"] += 1
+        raise StopForward
+
+    handle = mod.register_forward_pre_hook(hook)
+    nb = 0
+    try:
+        for x in batches:
+            try:
+                net(prepare(x))
+            except StopForward:
+                pass
+            nb += 1
+            if guard is not None:
+                guard.check(nb)
+    finally:
+        handle.remove()
+    if nb == 0 or acc["calls"] != nb:
+        raise RuntimeError(f"BN {name} được gọi {acc['calls']} lần, kỳ vọng {nb} (một lần mỗi batch)")
+    n = acc["n"]
+    m1 = acc["s1"] / n
+    var = ((acc["s2"] / n - m1 * m1) * (n / (n - 1))).clamp_min(0.0)
+    return acc["ref"] + m1, var, n, acc["calls"]
+
+
+@torch.no_grad()
+def adapt_exact(net, make_batches, prepare, names=None, order=None, guard=None, log=None, example_inputs=None):
+    """AdaBN gộp chính xác theo từng tầng.
+
+    Lượt k (k = 1..K, K = số BN trên đường forward): các BN thứ 1..k-1 theo thứ tự thực thi đã ở eval với thống kê CUỐI
+    CÙNG (đã chốt, lưu float32 trong buffer); BN thứ k thu mean/phương sai gộp của đầu vào rồi forward thoát sớm; thống
+    kê này được chốt vào buffer rồi sang lượt k+1. Mỗi BN chỉ phụ thuộc các BN chạy trước nó nên thứ tự thực thi vẫn
+    đúng với các nhánh song song. BN của đầu phụ giữ thống kê checkpoint.
+
+    make_batches() trả iterable MỚI (cùng thứ tự) các batch ảnh [N,3,H,W] mỗi lượt. Trả về
+    (info, stats của mọi BN, n_samples theo tên BN, order). num_batches_tracked của BN được chốt = số batch của lượt."""
+    net.eval()
+    names = names if names is not None else forward_bn_names(net)
+    mods = bn_modules(net)
+    if order is None:
+        dev = next(net.parameters()).device
+        example_inputs = example_inputs if example_inputs is not None else \
+            [torch.zeros(1, 3, 64, 64, device=dev), torch.zeros(1, 3, 96, 128, device=dev)]
+        order = execution_order(net, example_inputs, names)
+    if sorted(order) != sorted(names):
+        raise RuntimeError("order không khớp danh sách BN")
+    n_samples, secs, nb_pass = {}, [], None
+    t_all = time.perf_counter()
+    for k, name in enumerate(order, 1):
+        t0 = time.perf_counter()
+        mean, var, n, calls = collect_bn_input_stats(net, name, make_batches(), prepare, guard)
+        m = mods[name]
+        m.running_mean.copy_(mean.to(m.running_mean.dtype))
+        m.running_var.copy_(var.to(m.running_var.dtype))
+        m.num_batches_tracked.fill_(calls)
+        if nb_pass is None:
+            nb_pass = calls
+        elif calls != nb_pass:
+            raise RuntimeError(f"số batch khác nhau giữa các lượt: {calls} vs {nb_pass}")
+        n_samples[name] = n
+        secs.append(time.perf_counter() - t0)
+        if log:
+            log(f"lượt {k}/{len(order)} {name}: {calls} batch, n={n}, {secs[-1]:.1f}s")
+    info = {"n_batches": nb_pass, "sec": time.perf_counter() - t_all, "sec_per_pass": secs, "n_bn_updated": len(order)}
+    return info, extract_bn_stats(net), n_samples, order
+
+
+@torch.no_grad()
+def verify_exact(net, make_batches, prepare, names=None, guard=None, chunk=16):
+    """S7: net đã mang thống kê cuối cùng. Chạy MỘT lượt forward đủ trên cùng dữ liệu, thu mean/phương sai gộp của đầu vào
+    mọi BN trên đường forward, so với thống kê đang lưu trong net.
+
+    Sai khác: phương sai |v_thu - v_lưu| / (v_lưu + eps); mean |m_thu - m_lưu| / sqrt(v_lưu + eps); lấy max theo kênh,
+    rồi theo BN. Trả về dict {"max_rel": ..., "per_bn": {tên: {"var": ..., "mean": ...}}, "worst_bn": ...}."""
+    net.eval()
+    names = names if names is not None else forward_bn_names(net)
+    mods = bn_modules(net)
+    out, _ = _pooled_pass(net, make_batches(), names, prepare, guard, chunk)
+    per, worst, worst_bn = {}, 0.0, None
+    for n in names:
+        m, v, _ = out[n]
+        sm, sv = mods[n].running_mean.double(), mods[n].running_var.double()
+        e = mods[n].eps
+        dv = float(((v - sv).abs() / (sv + e)).max())
+        dm = float(((m - sm).abs() / (sv + e).sqrt()).max())
+        per[n] = {"var": dv, "mean": dm}
+        if max(dv, dm) > worst:
+            worst, worst_bn = max(dv, dm), n
+    return {"max_rel": worst, "worst_bn": worst_bn, "per_bn": per}
+
+
+EXACT_FINAL = "bn_stats.pt"
+EXACT_UNVERIFIED = "bn_stats.unverified.pt"
+EXIT_S7_FAILED = 4
+
+
+def check_exact_target_free(out_dir):
+    """Từ chối bắt đầu nếu thư mục đích đã có bn_stats.pt hoặc bn_stats.unverified.pt."""
+    out_dir = Path(out_dir)
+    present = [f for f in (EXACT_FINAL, EXACT_UNVERIFIED) if (out_dir / f).exists()]
+    if present:
+        raise SystemExit(f"DỪNG: {out_dir} đã có {present}; từ chối bắt đầu (không ghi đè)")
+
+
+def publish_verified(stats, out_dir, meta, verify, tol, log=None, on_fail=None):
+    """Ghi thống kê ra bn_stats.unverified.pt (file tạm rồi đổi tên nguyên tử), chạy verify(đường_dẫn_unverified) -> dict có
+    khoá "max_rel" (S7 trên chính file đã ghi); CHỈ KHI max_rel <= tol mới đổi tên nguyên tử thành bn_stats.pt.
+
+    Từ chối nếu bn_stats.pt hoặc bn_stats.unverified.pt đã tồn tại. Nếu S7 vượt dung sai: giữ file unverified để điều
+    tra, KHÔNG tạo bn_stats.pt, ghi log CẦN HỎI, gọi on_fail(s7, sha) (nếu có) rồi thoát SystemExit(EXIT_S7_FAILED).
+    Trả về (đường dẫn bn_stats.pt, sha256, kết quả S7)."""
+    out_dir = Path(out_dir)
+    check_exact_target_free(out_dir)
+    unverified, final = out_dir / EXACT_UNVERIFIED, out_dir / EXACT_FINAL
+    sha = save_bn_stats(stats, unverified, meta)
+    if log:
+        log(f"đã ghi {unverified} sha256={sha} (chưa kiểm S7)")
+    s7 = verify(unverified)
+    if s7["max_rel"] > tol:
+        if log:
+            log(f"CẦN HỎI: S7 max tương đối={s7['max_rel']:.3e} > dung sai {tol} (BN {s7.get('worst_bn')}); "
+                f"giữ {unverified} để điều tra, KHÔNG tạo {final}")
+        if on_fail is not None:
+            on_fail(s7, sha)
+        raise SystemExit(EXIT_S7_FAILED)
+    if final.exists():
+        raise SystemExit(f"DỪNG: {final} đã tồn tại; từ chối đổi tên")
+    os.replace(unverified, final)
+    if log:
+        log(f"S7 ĐẠT (max tương đối={s7['max_rel']:.3e} <= {tol}); đã đổi tên thành {final} sha256={sha}")
+    return final, sha, s7

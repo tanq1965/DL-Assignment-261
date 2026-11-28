@@ -269,7 +269,7 @@ def test_s4_train_valid_disjoint_and_config():
 
 def test_adapt_script_offers_only_momentum_method():
     src = (ROOT / "scripts" / "adapt_bn.py").read_text(encoding="utf-8")
-    assert 'choices=["momentum"]' in src and "adapt_pooled" not in src and "adapt_momentum_pooled1" in src
+    assert 'choices=["momentum", "exact"]' in src and "adapt_pooled" not in src and "adapt_momentum_pooled1" in src
     doc = (ROOT / "src" / "engine" / "adabn.py").read_text(encoding="utf-8")
     assert "không hội tụ" in doc and "không dùng" in doc
 
