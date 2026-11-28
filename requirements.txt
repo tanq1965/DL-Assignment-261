@@ -1,4 +1,4 @@
-# Máy cục bộ (A): Python 3.13.0, torch 2.11.0+cu130 (chạy CPU), torchvision 0.26.0,
+# Máy cục bộ (A): Python 3.13.0, torch 2.11.0+cu130, torchvision 0.26.0 (eval/adapt cần bản CUDA; test chạy được trên CPU),
 # numpy 2.1.3, Pillow 11.0.0, PyYAML 6.0.2, pytest 9.0.2.
 # Colab có version riêng (có GPU T4), nên KHÔNG ghim cứng.
 torch

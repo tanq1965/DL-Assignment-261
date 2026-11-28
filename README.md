@@ -25,7 +25,7 @@ configs/      YAML for every run (base.yaml, eval_*.yaml, adapt_*.yaml, paths_*.
 src/data/     ACDC and Cityscapes datasets, transforms, label mapping
 src/models/   BiSeNetV2 (vendored from CoinCheung/BiSeNet, MIT) and the build/load helpers
 src/engine/   metrics (confusion matrix, mIoU), prediction, AdaBN, runtime setup, logging, seeds
-scripts/      command-line entry points (see sections 6-8)
+scripts/      command-line entry points (see sections 3, 5, 6 and 7)
 splits/       file lists of the group's train / validation split of ACDC train (committed, treat as frozen)
 data_lists/   file listings (names only) of the original archives, used to check structure without the data
 tests/        pytest suite
@@ -41,12 +41,16 @@ are git-ignored.
 
 ```bash
 python -m venv .venv
-# Linux/macOS: source .venv/bin/activate     Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\activate     Windows Git Bash: source .venv/Scripts/activate
+# Install torch and torchvision first, the CUDA build that matches your driver, following the official PyTorch
+# installation instructions on pytorch.org (no index URL is given here on purpose).
 pip install -r requirements.txt
 ```
 
-`requirements.txt` does not pin `torch`/`torchvision` (Colab ships its own builds). A CUDA GPU is needed for the
-evaluation and adaptation scripts (`device: cuda` in their configs); the unit tests run on CPU.
+`requirements.txt` does not pin any package (Colab ships its own builds of torch, torchvision and OpenCV). Install the
+CUDA build of torch **before** `pip install -r requirements.txt`, otherwise pip may install a CPU-only build. A CUDA
+GPU is needed for the evaluation and adaptation scripts (`device: cuda` in their configs); the unit tests run on CPU.
 
 Tested with:
 
@@ -124,8 +128,8 @@ sha256sum pretrained/model_final_v2_city.pth
 
 (On Windows PowerShell: `Get-FileHash pretrained/model_final_v2_city.pth -Algorithm SHA256`.)
 
-Warning: the older release 0.0.0 checkpoint has a decoder head of width 1024 and does **not** load with the current
-configs (`model.head_mid_chan: 256` in `configs/base.yaml`, matching the model code). The evaluation scripts print and
+Warning: an older checkpoint with a decoder head of width 1024 (found locally; its release tag was not recorded) does
+**not** load with the current configs (`model.head_mid_chan: 256` in `configs/base.yaml`, matching the model code). The evaluation scripts print and
 store the checkpoint hash in every `metrics.json`; compare it with the value above.
 
 ## 5. Quick checks
@@ -137,14 +141,17 @@ python -X utf8 -m pytest -q
 Tests that need local data, the checkpoint, or git-ignored reference files skip themselves with a stated reason; on a
 clean clone expect a few skips and no failures.
 
-Three scripts take **no arguments** and run immediately (do not call them with `--help`). They write a log folder
-under `runs/`:
+Three scripts take **no arguments** and run immediately (do not call them with `--help`). `check_checkpoint.py` and
+`check_batch_invariance.py` write a log folder under `runs/`; `smoke_loader.py` only prints to the screen.
 
 | Script | What it does | Needs |
 |---|---|---|
-| `scripts/check_checkpoint.py` | strict-loads the checkpoint (train-mode model: 383 keys) and non-strictly in eval mode, then predicts the 12 sample images and prints a sanity pixel accuracy | checkpoint in `pretrained/`, `data_sample/`; runs on CPU |
-| `scripts/check_batch_invariance.py` | checks that predictions do not depend on batching (2 images at once vs. one by one) | checkpoint, `data_sample/`; runs on CPU |
-| `scripts/smoke_loader.py` | loads `data_sample/` in eval and train mode, prints shapes, value ranges, label sets, read time, and checks seed reproducibility | `data_sample/` only, CPU |
+| `scripts/check_checkpoint.py` | strict-loads the checkpoint (train-mode model: 383 keys) and non-strictly in eval mode, then predicts the 12 sample images and prints a sanity pixel accuracy | `configs/paths_local.yaml`, checkpoint in `pretrained/`, `data_sample/`; runs on CPU |
+| `scripts/check_batch_invariance.py` | checks that predictions do not depend on batching (2 images at once vs. one by one) | `configs/paths_local.yaml`, checkpoint, `data_sample/`; runs on CPU |
+| `scripts/smoke_loader.py` | loads `data_sample/` in eval and train mode, prints shapes, value ranges, label sets, read time, and checks seed reproducibility | `configs/paths_local.yaml`, `data_sample/` only, CPU |
+
+`data_sample/` holds original ACDC train images (3 per condition, 12 in total); 3 of the 12 belong to
+`splits/acdc_valid.txt`. It is used only for these sanity checks and never to choose a configuration.
 
 Expected B0 numbers (section 6) are the quickest end-to-end check of data, checkpoint and metric code.
 
@@ -175,16 +182,9 @@ AdaBN re-estimates the BatchNorm running mean and variance on unlabeled adverse-
 parameter is trained. Only the 54 BatchNorm layers on the inference path change (the 8 BatchNorm layers of the
 auxiliary training heads keep the checkpoint values). One set of statistics is shared by all four conditions.
 
-**B1 (main) = exact layer-wise AdaBN.** Layers are processed in execution order; for layer *k* all earlier layers use
-their already-fixed statistics, and layer *k* collects the exact pooled mean and unbiased variance of its input over
-every pixel of the subset (float64). The subset is every 4th line of `splits/acdc_train.txt` (300 images). The saved
-statistics are re-checked by a verification pass before they are published as `bn_stats.pt`.
-
-```bash
-python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact --check-determinism   # optional, ~3 min
-python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact                      # ~17 min on RTX 3050
-python -X utf8 scripts/eval_model.py --config configs/eval_b1x_adabn_exact_acdc_valid.yaml --dataset acdc_valid
-```
+Run the sensitivity variants (momentum, pooled1) **before** the main exact variant. The exact adaptation script
+compares its statistics with the momentum and pooled1 statistics (a report-only check) if those files already exist,
+and skips that comparison with a log message if they do not.
 
 **Sensitivity variants (momentum, pooled1)** use all 1,198 train images in one pass (about 3.5 minutes) and are
 produced together by one command:
@@ -199,6 +199,17 @@ python -X utf8 scripts/eval_model.py --config configs/eval_b1s_adabn_pooled1_acd
 - *pooled1*: in the same single pass, the exact pooled mean/variance of every layer's input, but the layers are
   normalised with per-batch statistics while the pass runs (earlier layers do not yet use their final statistics),
   so it differs from the exact layer-wise method.
+
+**B1 (main) = exact layer-wise AdaBN.** Layers are processed in execution order; for layer *k* all earlier layers use
+their already-fixed statistics, and layer *k* collects the exact pooled mean and unbiased variance of its input over
+every pixel of the subset (float64). The subset is every 4th line of `splits/acdc_train.txt` (300 images). The saved
+statistics are re-checked by a verification pass before they are published as `bn_stats.pt`.
+
+```bash
+python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact --check-determinism   # optional, ~3 min
+python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact                      # ~17 min on RTX 3050
+python -X utf8 scripts/eval_model.py --config configs/eval_b1x_adabn_exact_acdc_valid.yaml --dataset acdc_valid
+```
 
 The adaptation scripts write to fixed folders under `runs/bn_stats/` and refuse to overwrite existing outputs;
 delete the folder yourself to repeat a run.
@@ -222,6 +233,10 @@ Full rules and the line-level sources are in [docs/protocol.md](docs/protocol.md
 normalise with the Cityscapes mean/std of the original configuration, ignore label 255, 19 classes; evaluation is
 single-scale and uses the same resolution for every method; a confusion matrix is accumulated over the whole split
 and IoU/mIoU are computed from it; color jitter is off by default.
+
+`third_party_ref/` (referred to by file and line number in `docs/protocol.md` and in comments) is a local, git-ignored
+copy of files from CoinCheung/BiSeNet used to cross-check source line numbers; the commit it was copied from was not
+recorded, and it is not needed to run anything.
 
 ## 9. Rules for working in this repository
 
@@ -251,7 +266,7 @@ cp configs/paths_colab.yaml configs/paths_local.yaml      # the scripts read pat
 mkdir -p pretrained
 wget -O pretrained/model_final_v2_city.pth https://github.com/CoinCheung/BiSeNet/releases/download/0.1.0/model_final_v2_city.pth
 sha256sum pretrained/model_final_v2_city.pth              # must print 8eb11fd679610d892ccbbd777c5e9338ce0aa9ece70f8f420532eb4cbe242b80
-pip install -r requirements.txt                           # keep Colab's torch/torchvision/OpenCV if already present
+pip install -r requirements.txt                           # no pinned versions, so an existing torch/torchvision should be kept; opencv-python-headless may be installed next to Colab's opencv-python (both NOT yet checked on real Colab)
 python -X utf8 -m pytest -q
 python -X utf8 scripts/check_checkpoint.py                # also needs data_sample/ (see section 3)
 ```
@@ -267,6 +282,8 @@ that holds the original archives and copy to Drive.
   `cd <cityscapes_root> && zip -r cityscapes_val.zip leftImg8bit/val gtFine/val` (untested). The evaluation only reads
   `*_leftImg8bit.png` and `*_gtFine_labelIds.png`; extra files in the archive are ignored.
 
+`requirements.txt` installs `opencv-python-headless`, which may coexist with the `opencv-python` that Colab already has
+(not checked).
 `configs/paths_colab.yaml` holds proposed Colab paths that are not yet verified. Expect differences from the numbers in
 this file on a T4 (different GPU, different PyTorch build); the measurements here are from an RTX 3050 Laptop GPU.
 

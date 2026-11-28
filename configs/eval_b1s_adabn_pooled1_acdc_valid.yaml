@@ -1,5 +1,5 @@
 # Độ nhạy "pooled1": CÙNG lượt thích nghi với B1 nhưng dùng mean/phương sai GỘP chính xác (không chệch n-1) của đầu vào
-# mỗi BN thay cho trung bình thống kê từng batch. PHÉP ĐO, không có ngưỡng. Bảng chính dùng B1 (momentum). Ghi TRƯỚC khi chạy.
+# mỗi BN thay cho trung bình thống kê từng batch. PHÉP ĐO, không có ngưỡng. B1 chính = exact (configs/eval_b1x_adabn_exact_acdc_valid.yaml); momentum và pooled1 là độ nhạy. Ghi TRƯỚC khi chạy.
 name: eval_b1s_adabn_pooled1_acdc_valid
 dataset: acdc_valid
 list: splits/acdc_valid.txt

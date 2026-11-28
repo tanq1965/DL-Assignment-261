@@ -1,6 +1,6 @@
 """Thích nghi BN (AdaBN) trên acdc_train.txt, không nhãn, MỘT lượt. Xem src/engine/adabn.py và configs/adapt_bn.yaml.
 
-  python -X utf8 scripts/adapt_bn.py --method momentum                      # sinh B1 chính (momentum) VÀ độ nhạy (pooled1)
+  python -X utf8 scripts/adapt_bn.py --method momentum                      # sinh hai độ nhạy: momentum VÀ pooled1 (B1 chính là --method exact)
   python -X utf8 scripts/adapt_bn.py --method momentum --check-determinism  # S3, không ghi bn_stats
   python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact   # B1-exact (gộp chính xác từng tầng)
   python -X utf8 scripts/adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact --check-determinism

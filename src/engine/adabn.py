@@ -1,11 +1,15 @@
 """AdaBN: ước lượng lại thống kê BatchNorm trên dữ liệu miền đích KHÔNG nhãn. Không tham số nào được train.
 
-Phương pháp dùng: B1 CHÍNH = adapt_momentum (momentum=None, một lượt); độ nhạy "pooled1" =
-adapt_momentum_pooled1: cùng MỘT lượt đó, hook thêm cộng dồn mean/phương sai gộp chính xác (không đổi hành vi BN).
-
-B1-exact = adapt_exact: AdaBN gộp chính xác THEO TỪNG TẦNG theo thứ tự thực thi (execution_order); mỗi lượt chỉ thu
+B1 CHÍNH = adapt_exact: AdaBN gộp chính xác THEO TỪNG TẦNG theo thứ tự thực thi (execution_order); mỗi lượt chỉ thu
 thống kê của MỘT BN rồi thoát sớm (StopForward), các BN đứng trước dùng thống kê đã chốt; verify_exact (S7) kiểm lại
 bằng một lượt forward đủ.
+
+Hai biến thể ĐỘ NHẠY (cùng MỘT lượt qua dữ liệu):
+  momentum: reset thống kê, momentum=None (trung bình tích luỹ của thống kê TỪNG BATCH), BN ở train mode, phần còn lại
+           eval. Phương sai = trung bình phương sai từng batch (nhỏ hơn phương sai gộp khi trung bình các batch khác
+           nhau). Hàm: adapt_momentum, hoặc adapt_momentum_pooled1 (xem dưới).
+  pooled1: cùng lượt đó với momentum; hook thêm cộng dồn mean/phương sai gộp chính xác của đầu vào mỗi BN (không đổi
+           hành vi BN). Hàm: adapt_momentum_pooled1 (trả cả momentum lẫn pooled1).
 
 Phương pháp KHÔNG dùng (còn trong mã và test, KHÔNG đưa vào adapt_bn.py):
   pooled   (lặp điểm bất động; không hội tụ trong thử nghiệm sơ bộ trên 12 ảnh (phương sai tương đối nổ từ 1e10), không dùng): thống kê GỘP CHÍNH XÁC. Lượt t: mọi BN ở eval với thống kê hiện
@@ -15,9 +19,6 @@ Phương pháp KHÔNG dùng (còn trong mã và test, KHÔNG đưa vào adapt_bn
            gộp KHÔNG chệch (n-1). Cuối lượt gán làm thống kê cho lượt t+1. Dừng khi
            max_tương_đối |var_t - var_{t-1}| / (var_{t-1} + eps_BN) < tol (eps_BN = BN.eps, tránh chia 0 với kênh
            var = 0), tối đa max_passes lượt.
-  momentum (độ nhạy): reset thống kê, momentum=None (trung bình tích luỹ của thống kê TỪNG BATCH), BN ở train mode,
-           phần còn lại eval, một lượt. Phương sai = trung bình phương sai từng batch (nhỏ hơn phương sai gộp
-           khi trung bình các batch khác nhau).
 
 Chỉ BN nằm trên đường forward ở aux_mode='eval' (không thuộc aux2/aux3/aux4/aux5_4) được cập nhật; BN của đầu
 aux giữ giá trị checkpoint.
@@ -234,7 +235,7 @@ def adapt_momentum(net, batches, prepare, guard=None, log=None, names=None):
 
 @torch.no_grad()
 def adapt_momentum_pooled1(net, batches, prepare, guard=None, log=None, names=None, chunk=16):
-    """B1 chính + độ nhạy trong CÙNG MỘT lượt (không thêm lượt).
+    """Hai biến thể độ nhạy (momentum và pooled1) trong CÙNG MỘT lượt (không thêm lượt).
 
     BN thuộc đường forward: reset, momentum=None, train mode (phần còn lại eval); forward_pre_hook chỉ QUAN SÁT
     đầu vào BN (không đổi hành vi, nên thống kê momentum bằng hệt adapt_momentum) và cộng dồn bằng float64, ổn định số

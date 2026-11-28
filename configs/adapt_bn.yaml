@@ -1,7 +1,8 @@
 # Thích nghi BN (AdaBN) trên ACDC train (acdc_train.txt, 1198 ảnh), KHÔNG nhãn, MỘT lượt. Ghi TRƯỚC khi chạy; không đổi
 # sau khi thấy kết quả. Không tham số nào được train. Một bộ thống kê chung cho cả 4 điều kiện.
-# B1 CHÍNH = momentum=None (BN train mode, thống kê tích luỹ của từng batch).
-# Độ nhạy "pooled1" = CÙNG lượt đó, hook thêm cộng dồn mean/phương sai gộp chính xác (float64, không chệch n-1).
+# B1 chính = exact theo từng tầng (configs/adapt_bn_exact.yaml); file này sinh hai biến thể ĐỘ NHẠY:
+# momentum = momentum=None (BN train mode, thống kê tích luỹ của từng batch);
+# "pooled1" = CÙNG lượt đó, hook thêm cộng dồn mean/phương sai gộp chính xác (float64, không chệch n-1).
 # Phương pháp lặp điểm bất động (adapt_pooled) không hội tụ trong thử nghiệm sơ bộ, KHÔNG dùng (còn trong adabn.py + test).
 # Tiền xử lý: EvalTransform native + resize/làm tròn bội 32 như predict_labels (eval_size lấy từ configs/base.yaml),
 # không augmentation, thứ tự = thứ tự dòng, không shuffle, torch.no_grad, VramGuard bật.
@@ -12,9 +13,9 @@ batch_size: 2
 num_workers: 2                    # chỉ cho thích nghi (đọc ảnh); eval giữ như B0 (num_workers theo base.yaml)
 device: cuda
 dtype: fp32
-method: momentum                  # duy nhất; sinh cả momentum (chính) và pooled1 (độ nhạy)
+method: momentum                  # duy nhất; sinh cả hai độ nhạy: momentum và pooled1
 
-momentum:                         # B1 chính
+momentum:                         # độ nhạy
   out_dir: runs/bn_stats/b1_adabn_momentum    # cố định; từ chối ghi đè; ghi file tạm rồi đổi tên
 pooled1:                          # độ nhạy
   out_dir: runs/bn_stats/b1_adabn_pooled1

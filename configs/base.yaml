@@ -22,7 +22,7 @@ data:
   num_workers: 0         # augmentation phụ thuộc num_workers (mỗi worker reseed): ghi lại và log mỗi lần chạy; src/data/acdc_dataset.py:make_loader
   eval_size: native      # kích thước gốc của ảnh, làm tròn bội 32; không phải null. Cũng nhận [H, W]. Ánh xạ: src/engine/predict.py:resolve_eval_size
   # IoU: công thức chuẩn TP/(TP+FP+FN), KHÁC third_party_ref/evaluate.py:93 (có "+1"); cố định trong src/engine/metrics.py, không cấu hình được
-runtime:                 # src/engine/runtime.py; mọi script chạy thật gọi setup_runtime
+runtime:                 # src/engine/runtime.py; chỉ eval_model.py, adapt_bn.py, measure_cost.py gọi setup_runtime; các script còn lại (_common.py, analyze_confusion.py, check_batch_invariance.py, check_checkpoint.py, make_cityscapes_val_list.py, make_splits.py, overfit_one_batch.py, pack_subsets.py, smoke_loader.py) không gọi
   deterministic: false   # torch.use_deterministic_algorithms; tắt mặc định (xem runtime.py)
   vram_guard_gib: null   # ngưỡng max_memory_reserved (GiB); null = 90% tổng VRAM của GPU (get_device_properties)
   vram_guard_first_steps: 5   # kiểm ở mỗi bước trong ngần ấy bước đầu

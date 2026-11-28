@@ -24,7 +24,7 @@ Các hàm dưới đây có chữ ký thật trong mã (số dòng tính tại t
 | Dựng mô hình | `build_model(n_classes=19, aux_mode="train", head_mid_chan=256)` | `src/models/build.py:20` |
 | Nạp trọng số | `load_pretrained(model, path, strict=True)`, trả báo cáo missing/unexpected | `src/models/build.py:45` |
 | Mô hình để eval | `load_eval_model(path, n_classes=19, head_mid_chan=256)`: dựng ở `train`, nạp strict, rồi `aux_mode='eval'` và `.eval()` | `src/models/build.py:60` |
-| Dataset ACDC | `ACDCDataset(root, list_path, data_cfg, mode="train"\|"eval", seed=42, allow_test=False)` trả `(ảnh [3,H,W] float32, nhãn [H,W] int64)` | `src/data/acdc_dataset.py:85` |
+| Dataset ACDC | `ACDCDataset(root, list_path, data_cfg, mode="train"\|"eval", seed=42, allow_test=False, ignore_label=255)` trả `(ảnh [3,H,W] float32, nhãn [H,W] int64)` | `src/data/acdc_dataset.py:85` |
 | Dataloader tái lập | `make_loader(dataset, batch_size, shuffle, seed, num_workers=0, **kw)` | `src/data/acdc_dataset.py:117` |
 | Dự đoán lúc eval | `predict_labels(net, imgs, out_size, data_cfg, input_size=None)` (làm tròn bội 32, upsample, argmax) | `src/engine/predict.py:22` |
 | Kích thước eval từ config | `resolve_eval_size(cfg["data"]["eval_size"])` (`"native"` thành `None`) | `src/engine/predict.py:11` |
@@ -32,14 +32,15 @@ Các hàm dưới đây có chữ ký thật trong mã (số dòng tính tại t
 | Thiết lập chạy | `setup_runtime(deterministic=False, log=None)`: tắt TF32, `cudnn.benchmark=False` | `src/engine/runtime.py:16` |
 | Hàng rào VRAM | `VramGuard.from_config(cfg["runtime"], log=...)`, gọi `guard.check(step)` sau mỗi bước | `src/engine/runtime.py:41,56` |
 | Seed | `set_seed(seed)` | `src/engine/seed.py:8` |
-| Log một lần chạy | `RunLogger(runs_dir, run_name, config_path, seed)`: ghi `config.yaml`, `log.txt`, `metrics.json` | `src/engine/logger.py:8` |
+| Log một lần chạy | `RunLogger(runs_dir, run_name, config_path, seed=None)`: ghi `config.yaml`, `log.txt`, `metrics.json` | `src/engine/logger.py:8` |
 | Thống kê BN (AdaBN) | `extract_bn_stats`, `load_bn_stats(net, path_or_dict)` | `src/engine/adabn.py` |
 
-Ví dụ ngắn (giá trị `head_mid_chan` luôn lấy từ config, không ghi cứng):
+Ví dụ ngắn, **chạy từ gốc repo** (giá trị `head_mid_chan` luôn lấy từ config, không ghi cứng):
 
 ```python
 import torch
 from src.data.acdc_dataset import ACDCDataset, make_loader
+from src.engine.adabn import load_bn_stats
 from src.engine.config import load_config, load_paths
 from src.engine.metrics import ConfusionMatrix
 from src.engine.predict import predict_labels, resolve_eval_size
@@ -50,6 +51,7 @@ from src.models.build import build_model, load_eval_model, load_pretrained
 cfg = load_config("configs/base.yaml")
 paths = load_paths("local")                       # configs/paths_local.yaml
 hm = cfg["model"]["head_mid_chan"]
+dev = "cuda" if torch.cuda.is_available() and torch.cuda.device_count() > 0 else "cpu"   # xem lưu ý dưới
 set_seed(cfg["seed"])
 setup_runtime(cfg["runtime"]["deterministic"])
 
@@ -58,28 +60,39 @@ model = build_model(cfg["num_classes"], "train", hm)
 load_pretrained(model, paths["pretrained_ckpt"], strict=True)
 train_ds = ACDCDataset(paths["acdc_trainval_root"], "splits/acdc_train.txt", cfg["data"], mode="train", seed=cfg["seed"])
 loader = make_loader(train_ds, 2, True, cfg["seed"], num_workers=cfg["data"]["num_workers"])
-guard = VramGuard.from_config(cfg["runtime"], log=print)   # chỉ có ý nghĩa với GPU
-# for step, (x, y) in enumerate(loader, 1): ...; guard.check(step)
+guard = VramGuard.from_config(cfg["runtime"], log=print) if dev == "cuda" else None   # chỉ có ý nghĩa với GPU
+# for step, (x, y) in enumerate(loader, 1): ...; (guard.check(step) nếu guard)
 
 # Đánh giá trên validation của nhóm, đúng giao thức
-net = load_eval_model(paths["pretrained_ckpt"], cfg["num_classes"], hm)      # thêm .to("cuda") nếu có GPU
+net = load_eval_model(paths["pretrained_ckpt"], cfg["num_classes"], hm).to(dev)   # B0: thống kê BN của checkpoint
 val_ds = ACDCDataset(paths["acdc_trainval_root"], "splits/acdc_valid.txt", cfg["data"], mode="eval")
 cm = ConfusionMatrix(cfg["num_classes"], cfg["ignore_label"])
 input_size = resolve_eval_size(cfg["data"]["eval_size"])
 x, y = val_ds[0]
-pred = predict_labels(net, x[None], y.shape, cfg["data"], input_size)         # [1, H, W]
+pred = predict_labels(net, x[None].to(dev), y.shape, cfg["data"], input_size)   # [1, H, W]
 cm.update(pred, y[None])
 print(cm.compute()["miou"])
+
+# Nạp thống kê BN của B1 (sau khi đã chạy adapt_bn.py): dùng load_eval_model, rồi load_bn_stats
+net_b1 = load_eval_model(paths["pretrained_ckpt"], cfg["num_classes"], hm).to(dev)
+load_bn_stats(net_b1, "runs/bn_stats/b1_adabn_exact/bn_stats.pt")   # strict: đủ 62 BN
 ```
 
 Lưu ý khi viết mã huấn luyện (thông tin kỹ thuật, không phải quy định):
-- Mô hình ở `aux_mode="train"` có 62 BatchNorm (54 trên đường suy luận và 8 trong 4 đầu phụ); ở `eval` chỉ còn 54.
+- Mô hình ở `aux_mode="train"` có 62 BatchNorm (54 trên đường suy luận và 8 trong 4 đầu phụ). Mô hình dựng bằng `build_model(..., "eval")` chỉ có 54 BN (không có đầu phụ); `load_eval_model` dựng ở `train` nên vẫn giữ 62 BN và chỉ đặt `aux_mode='eval'` sau khi nạp (xem các dòng dưới).
   `load_eval_model` đặt `.eval()`; nếu muốn đông cứng thống kê BN của backbone khi huấn luyện, phải tự đặt các module đó
   về `eval()` sau mỗi lần gọi `model.train()`.
 - `predict_labels` không gọi `.eval()`; người gọi đặt chế độ mô hình.
-- Số tham số: mô hình ở `aux_mode="train"` có 4.330.623 tham số, ở `eval` có 2.457.763 (đếm bằng `build_model(19, mode, 256)`).
-  B0 và B1 không train tham số nào; B1 chỉ ghi lại `running_mean`/`running_var` của 54 BN (7.896 kênh).
+- Trên máy Windows của A, khi đặt `CUDA_VISIBLE_DEVICES=""` thì `torch.cuda.is_available()` vẫn trả `True` nhưng
+  `torch.cuda.device_count()` là 0; vì vậy ví dụ trên kiểm cả hai. (Các script `eval_model.py`/`adapt_bn.py` chỉ kiểm `is_available()`.)
+- Số tham số: `build_model(19, "eval", 256)` có 2.457.763 tham số và 54 BN (không có đầu phụ). `build_model(19, "train", 256)`
+  và `load_eval_model` có 4.330.623 tham số và 62 BN: `load_eval_model` vẫn giữ 4 đầu phụ (dựng ở `train`, chỉ đặt
+  `aux_mode='eval'` sau khi nạp) nhưng không chạy chúng. B0 và B1 không train tham số nào.
   Các số `n_trainable` trong `runs/measure_*` (nếu bạn có bản `runs/` của A) đo khi head còn rộng 1024, nên **không dùng lại**.
+- `bn_stats.pt` chứa 62 BN (`running_mean`, `running_var`, `num_batches_tracked`); 54 BN thay đổi (7.896 kênh), 8 BN
+  của đầu phụ giữ giá trị checkpoint.
+- **Không** dùng `build_model(..., "eval")` với `load_bn_stats`: mô hình đó thiếu 8 BN của đầu phụ nên nạp strict báo lỗi.
+  Dùng `load_eval_model`.
 
 ## 3. Cho C: định dạng kết quả
 
@@ -98,13 +111,19 @@ Lưu ý khi viết mã huấn luyện (thông tin kỹ thuật, không phải qu
 | `confusion_matrix` | 19x19 số nguyên, hàng = nhãn thật, cột = dự đoán, đã bỏ nhãn 255 |
 | `total_sec`, `model_sec`, `max_allocated_gib`, `max_reserved_gib` | thời gian và VRAM đỉnh của lần chạy |
 | `runtime` | cờ runtime từ base.yaml |
+| `verdict` | `null` với `acdc_valid` (phép đo, không có ngưỡng) |
 
 Số điểm ảnh có nhãn của một điều kiện = tổng các phần tử của `per_condition[c].confusion_matrix`. mIoU theo điều kiện
 được tính từ ma trận riêng của điều kiện đó, trung bình trên lớp có `TP+FP+FN > 0` (`n_classes_in_mean`). Tổng không
 phải trung bình của bốn điều kiện: nó là IoU tính từ ma trận cộng dồn cả split.
 
-Với Cityscapes val (`--dataset cityscapes_val`) `metrics.json` có thêm `miou_plus1`, `reference_miou_plus1`,
-`diff_vs_reference` (công thức có "+1" của repo gốc, chỉ để đối chiếu README của họ) và `raw_label_values`.
+Với Cityscapes val (`--dataset cityscapes_val`) `metrics.json` có các khoá: `dataset`, `n_images`, `checkpoint`,
+`checkpoint_sha256`, `head_mid_chan`, `eval_size`, `input_shapes`, `net_input_shapes`, `bn_stats`, `bn_stats_sha256`
+(hai khoá `net_input_shapes`, `bn_stats*` chỉ có ở lần chạy từ B1 trở đi), `miou`, `miou_plus1`, `iou`, `iou_plus1`,
+`pixel_acc`, `n_classes_in_mean`, `reference_miou_plus1`, `diff_vs_reference` (công thức có "+1" của repo gốc, chỉ để
+đối chiếu README của họ), `verdict` (kết luận theo tiêu chí ghi trước), `raw_label_values`, `raw_label_values_outside`,
+`total_sec`, `model_sec`, `max_allocated_gib`, `max_reserved_gib`, `confusion_matrix`, `runtime`. Không có `list`,
+`n_per_condition`, `per_condition`.
 
 ## 4. Thêm một phương pháp mới (B2, B3, P)
 
@@ -147,6 +166,9 @@ Cấu hình tái lập:
 | B0 | không | `configs/eval_b0_acdc_valid.yaml` | ~100 s |
 | B1 momentum + pooled1 | `adapt_bn.py --config configs/adapt_bn.yaml --method momentum` (1198 ảnh, một lượt, sinh cả hai) | `configs/eval_b1_adabn_acdc_valid.yaml`, `configs/eval_b1s_adabn_pooled1_acdc_valid.yaml` | thích nghi ~210 s; eval ~100 s mỗi cái |
 | B1 exact | `adapt_bn.py --config configs/adapt_bn_exact.yaml --method exact` (300 ảnh = mỗi ảnh thứ 4, 54 lượt) | `configs/eval_b1x_adabn_exact_acdc_valid.yaml` | thích nghi ~17 phút; eval ~110 s |
+
+Tên config: `configs/eval_b1_adabn_acdc_valid.yaml` là biến thể **momentum** (tên giữ vì lịch sử); B1 chính là
+`configs/eval_b1x_adabn_exact_acdc_valid.yaml`.
 
 Hạn chế đã biết (đọc trước khi diễn giải bảng):
 - **Night chỉ có một recording** (0351) trong validation, nên mIoU night rất phụ thuộc vào một cảnh.
