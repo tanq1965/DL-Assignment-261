@@ -18,7 +18,7 @@ from _common import ROOT, load_config, setup_utf8, start_run, write_sample_list
 from src.data.acdc_dataset import ACDCDataset, make_loader
 from src.engine import measure as M
 from src.engine.predict import predict_labels
-from src.engine.runtime import setup_runtime
+from src.engine.runtime import require_device, setup_runtime
 from src.engine.seed import set_seed
 from src.engine.sysinfo import env_lines
 from src.models.build import build_model, load_eval_model, load_pretrained
@@ -32,7 +32,7 @@ def setup_torch(mc, lg, use_cuda):
     setup_runtime(deterministic=False, log=lg.log)
     lg.log(f"dtype={mc['dtype']} (không autocast)")
     if use_cuda:
-        assert torch.cuda.is_available(), "CUDA không có"
+        require_device("cuda")
 
 
 def log_env(lg):

@@ -22,7 +22,7 @@ from src.engine.adabn import load_bn_stats, sha256_file as _sha
 from src.engine.measure import net_input_size
 from src.engine.metrics import ConfusionMatrix
 from src.engine.predict import predict_labels, resolve_eval_size
-from src.engine.runtime import VramGuard, setup_runtime, sha256_file
+from src.engine.runtime import VramGuard, require_device, setup_runtime, sha256_file
 from src.engine.seed import set_seed
 from src.engine.sysinfo import env_lines
 from src.models.build import load_eval_model
@@ -173,8 +173,7 @@ def main():
     for l in env_lines():
         lg.log(l)
     setup_runtime(cfg["runtime"]["deterministic"], log=lg.log)
-    dev = ec["device"]
-    assert dev != "cuda" or torch.cuda.is_available(), "CUDA không có"
+    dev = require_device(ec["device"])
 
     ckpt = ROOT / paths["pretrained_ckpt"]
     sha = sha256_file(ckpt)

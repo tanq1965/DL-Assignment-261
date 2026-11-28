@@ -1,4 +1,5 @@
-"""Thiết lập chạy chung cho mọi script chạy thật, và hàng rào VRAM.
+"""Thiết lập chạy chung (setup_runtime được gọi bởi eval_model.py, adapt_bn.py, measure_cost.py), chọn thiết bị
+(cuda_usable, require_device) và hàng rào VRAM.
 
 setup_runtime: tắt TF32 (T4 trên Colab không có TF32; số đo/kết quả nhất quán giữa hai thiết bị),
 cudnn.benchmark=False. deterministic tắt mặc định: torch.use_deterministic_algorithms(True) làm một số
@@ -28,6 +29,26 @@ def setup_runtime(deterministic=False, log=None):
     if log:
         log(f"runtime: {flags}")
     return flags
+
+
+def cuda_usable():
+    """CUDA dùng được khi torch.cuda.is_available() VÀ torch.cuda.device_count() > 0.
+
+    Kiểm cả hai vì trên một số máy Windows, khi đặt CUDA_VISIBLE_DEVICES="" thì is_available() vẫn trả True
+    trong khi device_count() là 0."""
+    return bool(torch.cuda.is_available() and torch.cuda.device_count() > 0)
+
+
+def require_device(requested):
+    """requested: "cuda" hoặc "cpu" (từ config của lần chạy). Trả về requested nếu dùng được; nếu config yêu cầu
+    cuda mà không dùng được thì DỪNG ngay (SystemExit) với thông báo nêu đã kiểm cả hai điều kiện."""
+    if requested == "cuda" and not cuda_usable():
+        raise SystemExit(
+            "DỪNG: config yêu cầu device=cuda nhưng CUDA không dùng được "
+            f"(đã kiểm cả hai: torch.cuda.is_available()={torch.cuda.is_available()}, "
+            f"torch.cuda.device_count()={torch.cuda.device_count()}). "
+            "Chạy `python -X utf8 scripts/check_env.py` để xem môi trường.")
+    return requested
 
 
 def _total_vram_gib(device=0):

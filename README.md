@@ -43,14 +43,23 @@ are git-ignored.
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows PowerShell: .venv\Scripts\activate     Windows Git Bash: source .venv/Scripts/activate
-# Install torch and torchvision first, the CUDA build that matches your driver, following the official PyTorch
-# installation instructions on pytorch.org (no index URL is given here on purpose).
+# Install torch first (the code does not use torchvision), the CUDA build that matches your driver, following the
+# official PyTorch installation instructions on pytorch.org (no index URL is given here on purpose).
 pip install -r requirements.txt
 ```
 
-`requirements.txt` does not pin any package (Colab ships its own builds of torch, torchvision and OpenCV). Install the
-CUDA build of torch **before** `pip install -r requirements.txt`, otherwise pip may install a CPU-only build. A CUDA
-GPU is needed for the evaluation and adaptation scripts (`device: cuda` in their configs); the unit tests run on CPU.
+Two files list the dependencies:
+
+- `requirements.txt` is the **minimum**: lower bounds inferred from the APIs the code uses, no upper bounds, so that an
+  existing torch/OpenCV (for example on Colab) can be kept. The lower bounds have **not** been tested below the
+  versions in the lock file.
+- `requirements-lock.txt` is the set that was **tested on one machine** (direct dependencies only). For torch it
+  says `2.11.0`; the tested build is `2.11.0+cu130` from the PyTorch index, which cannot be installed from the default
+  PyPI index, so install torch as described above first. `scripts/check_env.py` compares your environment with this file.
+
+Install the CUDA build of torch **before** `pip install -r requirements.txt`, otherwise pip may install a CPU-only
+build. A CUDA GPU is needed for the evaluation and adaptation scripts (`device: cuda` in their configs; they stop with a
+message if CUDA is not usable); the unit tests run on CPU.
 
 Tested with:
 
@@ -58,10 +67,10 @@ Tested with:
 |---|---|
 | Python | 3.13.0 |
 | torch | 2.11.0+cu130 |
-| torchvision | 0.26.0+cu130 |
+| torchvision | 0.26.0+cu130 (installed but not used by the code) |
 | numpy | 2.1.3 |
 | opencv-python(-headless) | 4.12.0 |
-| Pillow | 11.0.0 |
+| Pillow | 11.0.0 (installed but not used by the code) |
 | PyYAML | 6.0.2 |
 | pytest | 9.0.2 |
 
@@ -141,11 +150,12 @@ python -X utf8 -m pytest -q
 Tests that need local data, the checkpoint, or git-ignored reference files skip themselves with a stated reason; on a
 clean clone expect a few skips and no failures.
 
-Three scripts take **no arguments** and run immediately (do not call them with `--help`). `check_checkpoint.py` and
-`check_batch_invariance.py` write a log folder under `runs/`; `smoke_loader.py` only prints to the screen.
+Four scripts take **no arguments** and run immediately (do not call them with `--help`). `check_checkpoint.py` and
+`check_batch_invariance.py` write a log folder under `runs/`; `smoke_loader.py` and `check_env.py` only print to the screen.
 
 | Script | What it does | Needs |
 |---|---|---|
+| `scripts/check_env.py` | prints Python/torch/numpy/OpenCV/PyYAML/psutil versions, CUDA status (`is_available` and `device_count`), GPU name and VRAM, and compares them with `requirements-lock.txt`; warns on mismatch or a missing package, never refuses to run | nothing (no data, no checkpoint, writes no files) |
 | `scripts/check_checkpoint.py` | strict-loads the checkpoint (train-mode model: 383 keys) and non-strictly in eval mode, then predicts the 12 sample images and prints a sanity pixel accuracy | `configs/paths_local.yaml`, checkpoint in `pretrained/`, `data_sample/`; runs on CPU |
 | `scripts/check_batch_invariance.py` | checks that predictions do not depend on batching (2 images at once vs. one by one) | `configs/paths_local.yaml`, checkpoint, `data_sample/`; runs on CPU |
 | `scripts/smoke_loader.py` | loads `data_sample/` in eval and train mode, prints shapes, value ranges, label sets, read time, and checks seed reproducibility | `configs/paths_local.yaml`, `data_sample/` only, CPU |
@@ -266,7 +276,7 @@ cp configs/paths_colab.yaml configs/paths_local.yaml      # the scripts read pat
 mkdir -p pretrained
 wget -O pretrained/model_final_v2_city.pth https://github.com/CoinCheung/BiSeNet/releases/download/0.1.0/model_final_v2_city.pth
 sha256sum pretrained/model_final_v2_city.pth              # must print 8eb11fd679610d892ccbbd777c5e9338ce0aa9ece70f8f420532eb4cbe242b80
-pip install -r requirements.txt                           # no pinned versions, so an existing torch/torchvision should be kept; opencv-python-headless may be installed next to Colab's opencv-python (both NOT yet checked on real Colab)
+pip install -r requirements.txt                           # lower bounds only (no upper bounds), so an existing torch that meets them should be kept; opencv-python-headless may be installed next to Colab's opencv-python (both NOT yet checked on real Colab)
 python -X utf8 -m pytest -q
 python -X utf8 scripts/check_checkpoint.py                # also needs data_sample/ (see section 3)
 ```

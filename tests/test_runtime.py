@@ -8,7 +8,7 @@ import torch
 
 from src.engine.config import load_config
 from src.engine.predict import resolve_eval_size
-from src.engine.runtime import VramGuard, setup_runtime
+from src.engine.runtime import VramGuard, cuda_usable, require_device, setup_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,10 +73,11 @@ def test_vram_guard_from_config():
 
 
 def test_env_lines_cpu_only_does_not_init_cuda():
-    code = ("import sys; sys.path.insert(0, r'%s'); import torch; from src.engine.sysinfo import env_lines; "
-            "l = env_lines(gpu=False); print(torch.cuda.is_initialized()); print(l[-1])") % ROOT
+    code = ("import os, sys; sys.path.insert(0, os.environ['REPO_ROOT']); import torch; "
+            "from src.engine.sysinfo import env_lines; "
+            "l = env_lines(gpu=False); print(torch.cuda.is_initialized()); print(l[-1])")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                       env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8")
+                       env={**os.environ, "PYTHONIOENCODING": "utf-8", "REPO_ROOT": str(ROOT)}, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     out = r.stdout.splitlines()
     assert out[0] == "False" and "không truy vấn" in out[1]
@@ -91,3 +92,35 @@ def test_measure_script_uses_runtime_and_data_warn():
     src = (ROOT / "scripts" / "measure_cost.py").read_text(encoding="utf-8")
     assert "setup_runtime(" in src and "env_lines(gpu=use_cuda)" in src
     assert 'warn_spread(lg, f"data' in src
+
+
+# ---- chọn thiết bị dùng chung ----
+@pytest.mark.parametrize("avail,count,usable", [(True, 1, True), (True, 0, False), (False, 0, False), (False, 1, False)])
+def test_cuda_usable_needs_both_conditions(monkeypatch, avail, count, usable):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: avail)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: count)
+    assert cuda_usable() is usable
+
+
+@pytest.mark.parametrize("avail,count", [(True, 0), (False, 0)])
+def test_require_device_stops_when_cuda_unusable(monkeypatch, avail, count):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: avail)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: count)
+    with pytest.raises(SystemExit) as e:
+        require_device("cuda")
+    msg = str(e.value)
+    assert "is_available()=%s" % avail in msg and "device_count()=%d" % count in msg and "scripts/check_env.py" in msg
+    assert require_device("cpu") == "cpu"  # yêu cầu cpu luôn qua
+
+
+def test_require_device_passes_when_cuda_usable(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    assert require_device("cuda") == "cuda"
+
+
+def test_scripts_use_shared_device_check():
+    for rel in ("scripts/eval_model.py", "scripts/adapt_bn.py", "scripts/measure_cost.py"):
+        src = (ROOT / rel).read_text(encoding="utf-8")
+        assert "require_device(" in src and "torch.cuda.is_available()" not in src, rel
+    assert "cuda_usable()" in (ROOT / "src" / "engine" / "sysinfo.py").read_text(encoding="utf-8")

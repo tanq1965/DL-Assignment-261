@@ -30,6 +30,8 @@ Các hàm dưới đây có chữ ký thật trong mã (số dòng tính tại t
 | Kích thước eval từ config | `resolve_eval_size(cfg["data"]["eval_size"])` (`"native"` thành `None`) | `src/engine/predict.py:11` |
 | Metric | `ConfusionMatrix(n_classes=19, ignore_label=255)`, `.update(preds, labels)`, `.compute()` | `src/engine/metrics.py:7` |
 | Thiết lập chạy | `setup_runtime(deterministic=False, log=None)`: tắt TF32, `cudnn.benchmark=False` | `src/engine/runtime.py:16` |
+| CUDA dùng được? | `cuda_usable()`: `is_available()` và `device_count() > 0` | `src/engine/runtime.py:34` |
+| Chọn thiết bị theo config | `require_device(requested)`: trả `requested`; nếu là `"cuda"` mà không dùng được thì `SystemExit` có thông báo | `src/engine/runtime.py:42` |
 | Hàng rào VRAM | `VramGuard.from_config(cfg["runtime"], log=...)`, gọi `guard.check(step)` sau mỗi bước | `src/engine/runtime.py:41,56` |
 | Seed | `set_seed(seed)` | `src/engine/seed.py:8` |
 | Log một lần chạy | `RunLogger(runs_dir, run_name, config_path, seed=None)`: ghi `config.yaml`, `log.txt`, `metrics.json` | `src/engine/logger.py:8` |
@@ -84,7 +86,7 @@ Lưu ý khi viết mã huấn luyện (thông tin kỹ thuật, không phải qu
   về `eval()` sau mỗi lần gọi `model.train()`.
 - `predict_labels` không gọi `.eval()`; người gọi đặt chế độ mô hình.
 - Trên máy Windows của A, khi đặt `CUDA_VISIBLE_DEVICES=""` thì `torch.cuda.is_available()` vẫn trả `True` nhưng
-  `torch.cuda.device_count()` là 0; vì vậy ví dụ trên kiểm cả hai. (Các script `eval_model.py`/`adapt_bn.py` chỉ kiểm `is_available()`.)
+  `torch.cuda.device_count()` là 0; vì vậy ví dụ trên kiểm cả hai. Các script `eval_model.py`, `adapt_bn.py`, `measure_cost.py` và `src/engine/sysinfo.py` dùng chung `cuda_usable()`/`require_device()` ở `src/engine/runtime.py` (kiểm cả `is_available()` và `device_count()`); config yêu cầu cuda mà không dùng được thì script dừng với thông báo.
 - Số tham số: `build_model(19, "eval", 256)` có 2.457.763 tham số và 54 BN (không có đầu phụ). `build_model(19, "train", 256)`
   và `load_eval_model` có 4.330.623 tham số và 62 BN: `load_eval_model` vẫn giữ 4 đầu phụ (dựng ở `train`, chỉ đặt
   `aux_mode='eval'` sau khi nạp) nhưng không chạy chúng. B0 và B1 không train tham số nào.
@@ -177,6 +179,7 @@ Hạn chế đã biết (đọc trước khi diễn giải bảng):
 - **B1 nhạy với cách ước lượng thống kê**: ba biến thể chênh nhau tới ~5,5 điểm mIoU tổng. B1 chính là exact (28,79). Khi so P, báo cả B1 exact và biến thể cao nhất trên validation là momentum (29,78); pooled1 chỉ là độ nhạy.
 - B1 dùng một bộ thống kê chung cho cả bốn điều kiện. Khác biệt theo điều kiện giữa B0 và B1 chưa được phân tích nguyên nhân.
 - Số đo thời gian và VRAM là của RTX 3050 Laptop (4 GiB), **không phải T4**; đừng dùng làm số cho T4.
+- Các ngưỡng trong `configs/measure.yaml` (3,0 GiB `max_reserved`, 1,0 s mỗi ảnh, batch thử [2,4,8]) được chốt theo GPU 4 GiB; chạy trên T4 thì C xem lại trước khi dùng làm tiêu chí.
 - Mọi số ở đây là kết quả trên validation của nhóm, một lần chạy mỗi cấu hình, một seed (42); chưa có khoảng tin cậy.
 
 ## 7. Cộng tác
@@ -207,4 +210,5 @@ Hạn chế đã biết (đọc trước khi diễn giải bảng):
   worker của `DataLoader` trên Linux, đường dẫn `/content/...`. Các script đọc `configs/paths_local.yaml`; trên Colab
   hãy `cp configs/paths_colab.yaml configs/paths_local.yaml`.
 - Chưa có số nào trên GPU khác RTX 3050; nghi ngờ chênh ở chữ số cuối giữa các GPU là hợp lý nhưng chưa đo.
+- Cận dưới trong `requirements.txt` (torch>=2.0, numpy>=1.24, …) suy từ API mã dùng, **chưa kiểm** dưới các bản trong `requirements-lock.txt` (bộ đã kiểm trên một máy).
 - B2, B3, P chưa có mã.

@@ -22,7 +22,7 @@ from src.data.acdc_dataset import make_loader
 from src.data.acdc_unlabeled import ACDCUnlabeled
 from src.engine import adabn as A
 from src.engine.predict import resolve_eval_size
-from src.engine.runtime import VramGuard, setup_runtime, sha256_file
+from src.engine.runtime import VramGuard, require_device, setup_runtime, sha256_file
 from src.engine.seed import set_seed
 from src.engine.sysinfo import env_lines
 from src.models.build import load_eval_model
@@ -58,8 +58,7 @@ def main_exact(a):
     for l in env_lines():
         lg.log(l)
     setup_runtime(cfg["runtime"]["deterministic"], log=lg.log)
-    dev = ac["device"]
-    assert dev != "cuda" or torch.cuda.is_available()
+    dev = require_device(ac["device"])
 
     if not a.check_determinism:  # S3 không ghi gì vào thư mục đích
         A.check_exact_target_free(ROOT / ac["exact"]["out_dir"])
@@ -201,8 +200,7 @@ def main():
     for l in env_lines():
         lg.log(l)
     setup_runtime(cfg["runtime"]["deterministic"], log=lg.log)
-    dev = ac["device"]
-    assert dev != "cuda" or torch.cuda.is_available()
+    dev = require_device(ac["device"])
 
     # S4: acdc_train không giao acdc_valid; dữ liệu là train, không phải val/test
     tr, va = set(read_list(ROOT / ac["list"])), set(read_list(ROOT / "splits" / "acdc_valid.txt"))
