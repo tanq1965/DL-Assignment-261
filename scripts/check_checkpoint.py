@@ -6,6 +6,7 @@ B : 12 ảnh data_sample (train) qua predict_labels (eval, như evaluate.py:303-
     (bỏ nhãn 255) CHỈ để kiểm lành mạnh, không dùng làm kết quả báo cáo.
 """
 import json
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -18,6 +19,25 @@ from src.engine.predict import predict_labels
 from src.engine.seed import set_seed
 from src.engine.sysinfo import env_lines
 from src.models.build import build_model, load_eval_model, load_pretrained
+
+
+def sample_images_or_stop(sample, list_path, lg, metrics):
+    """Ghi danh sách ảnh của data_sample/ vào list_path và trả về danh sách đường dẫn tương đối.
+
+    Không có ảnh nào (thiếu thư mục data_sample/ hoặc không có data_sample/rgb_anon/*.png): ghi thông báo tiếng Việt vào log
+    và stderr, ghi metrics["B"] = {"error": ...} cùng kết quả A1/A2 đã có vào metrics.json, rồi thoát với mã 2
+    (thay vì chia cho 0 ở bước tính pixel accuracy trung bình)."""
+    rel = write_sample_list(sample, list_path)
+    if not rel:
+        msg = (f"DỪNG: không có ảnh nào trong {sample} (thiếu thư mục data_sample/ hoặc không có data_sample/rgb_anon/*.png). "
+               "data_sample/ không đi kèm repo: tạo bằng `python -X utf8 scripts/pack_subsets.py --dataset acdc` rồi giải nén "
+               "data_sample.zip vào đó (README mục 3). Kết quả A1 và A2 ở trên không phụ thuộc data_sample/ (đọc kết quả của chúng riêng).")
+        lg.log(msg)
+        metrics["B"] = {"error": msg}
+        lg.save_metrics(metrics)
+        print(msg, file=sys.stderr)
+        raise SystemExit(2)
+    return rel
 
 
 def main():
@@ -61,7 +81,7 @@ def main():
     sample = ROOT / paths["data_sample_dir"]
     with tempfile.TemporaryDirectory() as td:
         lst = Path(td) / "sample.txt"
-        rel = write_sample_list(sample, lst)
+        rel = sample_images_or_stop(sample, lst, lg, metrics)
         valid = set((ROOT / "splits" / "acdc_valid.txt").read_text(encoding="utf-8").split())
         in_valid = sum(r in valid for r in rel)
         lg.log(f"B: {len(rel)} ảnh data_sample; thuộc splits/acdc_valid.txt: {in_valid}; "
