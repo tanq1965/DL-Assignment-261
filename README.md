@@ -120,6 +120,36 @@ Extract `acdc_trainval_dev.zip` into `acdc_trainval_root`, and `data_sample.zip`
 `data_sample/`. **Leave `acdc_val_TEST.zip` zipped.** For Cityscapes extract the two archives so that
 `<cityscapes_root>/leftImg8bit/val/...` and `<cityscapes_root>/gtFine/val/...` exist (other folders are ignored).
 
+Making `cityscapes_val.zip` (the Cityscapes validation sub-archive used on Colab, section 10) from that extracted
+`cityscapes_root`:
+
+```bash
+python -X utf8 scripts/pack_subsets.py --dataset cityscapes --dry-run   # only counts files and bytes
+python -X utf8 scripts/pack_subsets.py --dataset cityscapes             # writes cityscapes_val.zip into pack_output_dir
+python -X utf8 scripts/pack_subsets.py --dataset cityscapes --verify    # re-check an existing zip (does not rewrite it)
+```
+
+It reads `cityscapes_root` and `pack_output_dir` from `configs/paths_local.yaml` (not from the two original Cityscapes
+zip files) and refuses to overwrite an existing `cityscapes_val.zip`. It keeps only `leftImg8bit/val/<city>/*_leftImg8bit.png`
+and `gtFine/val/<city>/*_gtFine_labelIds.png` (other label files and `polygons.json` are skipped); entry names use `/`, so
+unzipping into a folder gives `<folder>/leftImg8bit/val/...` and `<folder>/gtFine/val/...`. Entries are stored without
+compression with a fixed date and permissions, in sorted order.
+
+Result on the machine used for the measurements: 1,000 entries (500 images + 500 labels), 1,191,016,726 bytes (about 1.19 GB),
+sha256 `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`. `--verify` found all 1,000 entries present with matching sha256 against the source files, no entry name containing a
+backslash, and, after extracting to a temporary folder outside the repository, 500 image-label pairs readable by
+`src/data/cityscapes_val.py` (three images were loaded). Packing twice (the second time into a different folder) gave the same sha256; other machines were not checked.
+
+After copying the zip (for example from Drive), check it against that hash:
+
+```bash
+sha256sum cityscapes_val.zip                                   # Linux/macOS/Git Bash
+```
+```powershell
+Get-FileHash cityscapes_val.zip -Algorithm SHA256              # Windows PowerShell
+```
+Unzipping on a real Colab session has **not** been checked.
+
 ## 4. Checkpoint
 
 Pre-trained BiSeNetV2 weights (Cityscapes) come from the CoinCheung/BiSeNet **release 0.1.0**:
@@ -285,12 +315,10 @@ The two archives `acdc_trainval_dev.zip` and `cityscapes_val.zip` are sub-archiv
 that holds the original archives and copy to Drive.
 
 - `acdc_trainval_dev.zip`: made by `scripts/pack_subsets.py --dataset acdc` (section 3, used on a local machine).
-- `cityscapes_val.zip`: **how to create it has NOT been verified.** `scripts/pack_subsets.py --dataset cityscapes`
-  reads `configs/paths_colab.yaml` directly (`pack_subsets.py:128`) and has never been run. The manual way is to zip
-  `leftImg8bit/val` and `gtFine/val` from the extracted Cityscapes folders so that unzipping into
-  `/content/data/cityscapes` yields `leftImg8bit/val/...` and `gtFine/val/...`, for example
-  `cd <cityscapes_root> && zip -r cityscapes_val.zip leftImg8bit/val gtFine/val` (untested). The evaluation only reads
-  `*_leftImg8bit.png` and `*_gtFine_labelIds.png`; extra files in the archive are ignored.
+- `cityscapes_val.zip`: made by `python -X utf8 scripts/pack_subsets.py --dataset cityscapes` on a machine with the extracted
+  Cityscapes folders (section 3 describes it and the checks that were run: 1,000 entries, 1,191,016,726 bytes, sha256
+  `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`). After copying it from Drive, compare the hash with `sha256sum` or `Get-FileHash` as shown there. Unzipping into
+  `/content/data/cityscapes` on a real Colab session is **not yet checked**.
 
 `requirements.txt` installs `opencv-python-headless`, which may coexist with the `opencv-python` that Colab already has
 (not checked).
