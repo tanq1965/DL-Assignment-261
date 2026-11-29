@@ -1,0 +1,16 @@
+# B1-exact = AdaBN gộp chính xác theo từng tầng (tập con mỗi ảnh thứ 4 của acdc_train, 300 ảnh, không nhãn) trên acdc_valid,
+# theo từng điều kiện. PHÉP ĐO: không có ngưỡng đạt/không đạt. Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả.
+# Như eval_b1_adabn_acdc_valid.yaml, chỉ khác model.bn_stats. Thống kê BN: scripts/adapt_bn.py --method exact
+# (configs/adapt_bn_exact.yaml). B1-exact là B1 chính; momentum và pooled1 là độ nhạy.
+name: eval_b1x_adabn_exact_acdc_valid
+dataset: acdc_valid
+list: splits/acdc_valid.txt
+device: cuda
+dtype: fp32
+batch_size: 1
+log_every: 50
+expected_n_images: 402
+expected_per_condition: {fog: 81, night: 93, rain: 154, snow: 74}
+model:
+  bn_stats: runs/bn_stats/b1_adabn_exact/bn_stats.pt
+# Lưu ý phương sai: night chỉ có một recording (0351) trong valid.

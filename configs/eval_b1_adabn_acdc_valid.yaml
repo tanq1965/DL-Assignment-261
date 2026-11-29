@@ -1,0 +1,16 @@
+# B1 biến thể MOMENTUM (độ nhạy; tên file giữ vì lịch sử): AdaBN momentum=None, một lượt trên acdc_train, không nhãn,
+# trên acdc_valid, theo từng điều kiện. B1 chính = exact (configs/eval_b1x_adabn_exact_acdc_valid.yaml).
+# PHÉP ĐO: không có ngưỡng đạt/không đạt. Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả.
+# Như eval_b0_acdc_valid.yaml, thêm model.bn_stats. Thống kê BN: scripts/adapt_bn.py (configs/adapt_bn.yaml).
+name: eval_b1_adabn_acdc_valid
+dataset: acdc_valid
+list: splits/acdc_valid.txt
+device: cuda
+dtype: fp32
+batch_size: 1
+log_every: 50
+expected_n_images: 402
+expected_per_condition: {fog: 81, night: 93, rain: 154, snow: 74}
+model:
+  bn_stats: runs/bn_stats/b1_adabn_momentum/bn_stats.pt
+# Lưu ý phương sai: night chỉ có một recording (0351) trong valid.

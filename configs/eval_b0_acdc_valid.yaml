@@ -1,0 +1,18 @@
+# B0 (mô hình gốc, không huấn luyện) trên acdc_valid, theo từng điều kiện. PHÉP ĐO: không có ngưỡng đạt/không đạt.
+# Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả.
+# Tiền xử lý, eval_size (native -> 1088x1920 vào mạng), seed, head_mid_chan, runtime lấy từ configs/base.yaml.
+# Dữ liệu: paths_local.yaml:acdc_trainval_root (ảnh ACDC train đã chia train/valid theo splits/). KHÔNG dùng ACDC val/test.
+name: eval_b0_acdc_valid
+dataset: acdc_valid
+list: splits/acdc_valid.txt       # 402 ảnh; guard ACDC giữ nguyên (không allow_test)
+device: cuda
+dtype: fp32                       # không autocast; TF32 tắt, cudnn.benchmark=False (setup_runtime)
+batch_size: 1                     # điều kiện lấy từ ds.rgb_paths[i], không xáo trộn
+log_every: 50
+expected_n_images: 402
+expected_per_condition: {fog: 81, night: 93, rain: 154, snow: 74}   # lệch thì DỪNG (mã thoát 3)
+
+# Chỉ số ghi: mIoU chuẩn TP/(TP+FP+FN) tích luỹ trên toàn acdc_valid; mIoU từng điều kiện (tích luỹ riêng,
+# nanmean trên lớp có TP+FP+FN>0, kèm n_classes_in_mean); IoU từng lớp (tổng và từng điều kiện); pixel acc;
+# confusion matrix (tổng và từng điều kiện); sha256 checkpoint; số ảnh mỗi điều kiện; thời gian; VRAM đỉnh.
+# Lưu ý phương sai: night chỉ có một recording (0351) trong valid.

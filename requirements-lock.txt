@@ -1,0 +1,11 @@
+# Bộ phiên bản đã kiểm trên MỘT máy (Windows, Python 3.13.0). Chỉ gồm phụ thuộc trực tiếp của mã, không phải cả cây phụ thuộc.
+# tested-python: 3.13.0
+# torch: bản đã kiểm là 2.11.0+cu130 (từ index của PyTorch). Hậu tố +cu130 không cài được từ PyPI mặc định,
+# nên dòng dưới ghi 2.11.0. Cài torch bản CUDA theo README (mục 2) TRƯỚC khi cài file này.
+# scripts/check_env.py đọc file này để so với môi trường hiện tại (bỏ hậu tố +local khi so).
+torch==2.11.0
+numpy==2.1.3
+opencv-python-headless==4.12.0.88
+PyYAML==6.0.2
+pytest==9.0.2
+psutil==7.0.0

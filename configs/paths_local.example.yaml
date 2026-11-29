@@ -1,0 +1,11 @@
+# Mẫu cấu hình đường dẫn máy cục bộ. Sao chép thành configs/paths_local.yaml (file đó bị ignore) rồi sửa đường dẫn.
+# Dùng dấu / và pathlib. Dữ liệu để NGOÀI repo.
+acdc_raw_dir: D:/path/to/data/raw/acdc                  # chứa gt_trainval.zip, rgb_anon_trainvaltest.zip
+acdc_gt_zip: gt_trainval.zip
+acdc_rgb_zip: rgb_anon_trainvaltest.zip
+pack_output_dir: D:/path/to/data/packed                 # nơi ghi zip con ACDC
+data_sample_dir: data_sample                            # trong repo, đã ignore
+pretrained_ckpt: pretrained/model_final_v2_city.pth
+runs_dir: runs
+cityscapes_root: D:/path/to/data/raw/cityscapes         # chứa leftImg8bit/ và gtFine/
+acdc_trainval_root: D:/path/to/data/acdc_trainval_dev   # nơi giải nén acdc_trainval_dev.zip

@@ -1,0 +1,8 @@
+# Tối thiểu để chạy mã. Cận dưới suy từ API mà mã dùng; CHƯA kiểm dưới các bản trong requirements-lock.txt. Không cận trên.
+# Colab có sẵn torch/OpenCV riêng: giữ nguyên các bản đó nếu đã đủ cận dưới. Cài torch bản CUDA theo README TRƯỚC khi chạy lệnh này.
+torch>=2.0               # torch.load(weights_only=True), torch.nanmean, torch.cuda.OutOfMemoryError, torch.backends.cuda.matmul.allow_tf32
+numpy>=1.24              # np.random.default_rng; mã không dùng alias đã bị bỏ ở numpy 2 (np.float, np.bool8...)
+opencv-python-headless>=4.5   # chỉ cv2.imread / cv2.imwrite; không dựa vào tính năng mới
+PyYAML>=5.1              # yaml.safe_load
+pytest>=7.0              # pytest.ini dùng tuỳ chọn pythonpath (có từ pytest 7.0)
+psutil>=5.1              # Process().memory_info() và sensors_battery() (scripts/measure_cost.py, scripts/overfit_one_batch.py)

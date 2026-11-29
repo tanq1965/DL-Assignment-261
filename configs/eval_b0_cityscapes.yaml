@@ -1,0 +1,26 @@
+# B0 (mô hình gốc, không thích nghi) trên Cityscapes val: phép thử chặn mô hình + checkpoint + tiền xử lý + IoU.
+# Ghi TRƯỚC khi chạy; không đổi sau khi thấy kết quả. Không tune gì (CLAUDE.md 4.2).
+# Tiền xử lý, eval_size (native), seed, head_mid_chan, runtime lấy từ configs/base.yaml.
+name: eval_b0_cityscapes
+dataset: cityscapes_val
+list: splits/cityscapes_val.txt   # 500 ảnh (scripts/make_cityscapes_val_list.py)
+device: cuda
+dtype: fp32                       # không autocast; TF32 tắt, cudnn.benchmark=False (setup_runtime)
+batch_size: 1
+log_every: 50
+expected_n_images: 500
+expected_raw_label_values_max: 33 # nhãn thô gtFine labelIds kỳ vọng ⊂ {0..33}; ngoài thì CẦN HỎI
+
+reference:
+  # README tác giả hiện hành, bisenetv2 ss, release 0.1.0 (người dùng xác nhận). README dùng IoU có "+1" ở mẫu số
+  # (third_party_ref/evaluate.py:93), nên so bằng mIoU_plus1 tính từ cùng confusion matrix (chỉ trong eval_model.py).
+  miou_plus1: 74.52
+  source: "README CoinCheung/BiSeNet hiện hành, bisenetv2 Cityscapes val ss=74.52 (ssc 75.55, msf 76.49, mscf 77.16), release 0.1.0"
+
+criterion:
+  # README Tip 4: ss giữa các lần train lại dao động 73.1-75.1; số trong bảng là trung bình nhiều lần train,
+  # checkpoint là một mô hình cụ thể nên có thể lệch. Không nới ngưỡng sau khi thấy kết quả.
+  metric: miou_plus1              # đơn vị: %
+  pass: [73.1, 75.1]              # trong khoảng (gồm biên) => ĐẠT
+  review: [71.1, 77.1]            # ngoài pass nhưng trong khoảng này => CẦN XEM LẠI (dừng, báo)
+                                  # ngoài review => KHÔNG ĐẠT (dừng)

@@ -1,0 +1,16 @@
+# Overfit một batch (kiểm lành mạnh pipeline). Seed và crop lấy từ configs/base.yaml.
+# Tiêu chí đặt TRƯỚC khi chạy, không đổi sau khi thấy kết quả.
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 0.0
+steps: 300
+batch_size: 2
+log_every: 10
+trainable: all               # bỏ đóng băng toàn bộ tham số
+loss: ce_main_plus_aux       # CE(ignore_index=ignore_label) cho logits chính + 4 đầu phụ; KHÔNG phải OHEM của repo gốc
+aux_weight: 1.0              # trọng số mỗi đầu phụ
+first_loss: before_first_update   # loss đầu = loss trước bước cập nhật đầu tiên
+final_loss: last_step_before_update  # loss cuối = loss ở bước cuối (trước cập nhật của bước đó)
+loss_ratio_threshold: 0.2    # đạt nếu loss cuối <= 0.2 x loss đầu
+timing_check_steps: 5        # ước lượng thời gian sau ngần ấy bước
+max_minutes: 30              # dự kiến vượt thì DỪNG báo, không tự giảm số bước

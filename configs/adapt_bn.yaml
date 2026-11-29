@@ -1,0 +1,31 @@
+# Thích nghi BN (AdaBN) trên ACDC train (acdc_train.txt, 1198 ảnh), KHÔNG nhãn, MỘT lượt. Ghi TRƯỚC khi chạy; không đổi
+# sau khi thấy kết quả. Không tham số nào được train. Một bộ thống kê chung cho cả 4 điều kiện.
+# B1 chính = exact theo từng tầng (configs/adapt_bn_exact.yaml); file này sinh hai biến thể ĐỘ NHẠY:
+# momentum = momentum=None (BN train mode, thống kê tích luỹ của từng batch);
+# "pooled1" = CÙNG lượt đó, hook thêm cộng dồn mean/phương sai gộp chính xác (float64, không chệch n-1).
+# Phương pháp lặp điểm bất động (adapt_pooled) không hội tụ trong thử nghiệm sơ bộ, KHÔNG dùng (còn trong adabn.py + test).
+# Tiền xử lý: EvalTransform native + resize/làm tròn bội 32 như predict_labels (eval_size lấy từ configs/base.yaml),
+# không augmentation, thứ tự = thứ tự dòng, không shuffle, torch.no_grad, VramGuard bật.
+name: adapt_bn
+list: splits/acdc_train.txt       # KHÔNG dùng acdc_valid / ACDC val / test
+expected_n_images: 1198
+batch_size: 2
+num_workers: 2                    # chỉ cho thích nghi (đọc ảnh); eval giữ như B0 (num_workers theo base.yaml)
+device: cuda
+dtype: fp32
+method: momentum                  # duy nhất; sinh cả hai độ nhạy: momentum và pooled1
+
+momentum:                         # độ nhạy
+  out_dir: runs/bn_stats/b1_adabn_momentum    # cố định; từ chối ghi đè; ghi file tạm rồi đổi tên
+pooled1:                          # độ nhạy
+  out_dir: runs/bn_stats/b1_adabn_pooled1
+
+determinism_check:                # S3: chạy thích nghi hai lần trên N ảnh đầu của list (cả momentum và pooled1), so bn_stats
+  n_images: 20
+  # ĐẠT nếu bằng từng bit; nếu không, ĐẠT theo dung sai khi max_tensor max|a-b| / max(max|a|, 1e-12) <= rel_tol; lớn hơn => CẦN HỎI.
+  rel_tol: 1.0e-6
+
+# S6 (chỉ báo cáo, không ngưỡng): theo nhóm (detail, segment, bga, head), trung vị và lớn nhất của
+# |var_pooled1 - var_momentum| / (var_pooled1 + eps_BN) và |mean_pooled1 - mean_momentum| / sqrt(var_pooled1 + eps_BN).
+expected_forward_bn: 54           # BN trên đường forward ở aux_mode='eval' (62 tổng, 8 thuộc đầu aux)
+expected_total_bn: 62
