@@ -15,8 +15,8 @@ Status of the work in this repository:
 | B2 (BN affine parameters), B3 (decoder only) | pending |
 | Proposed method P, comparison, ablation, cost, final test run | pending |
 
-Everything here was run on one Windows laptop (RTX 3050 Laptop GPU, 4 GiB). **Nothing has been run on Google Colab
-yet**; the Colab recipe below is untested.
+Most of this was run on one Windows laptop (RTX 3050 Laptop GPU, 4 GiB). B0 inference and the unit tests were also run once
+on a Colab T4 on 2026-11-29 (section 10). Adaptation (B1) and training have **not** been run on Colab.
 
 ## 1. Repository layout
 
@@ -74,7 +74,8 @@ Tested with:
 | PyYAML | 6.0.2 |
 | pytest | 9.0.2 |
 
-It has **not** been tested with the Python/torch versions that Colab provides.
+On one Colab T4 session (2026-11-29) the B0 evaluation and the unit tests were run with a different set of versions, listed in
+section 10; no other versions were tested.
 
 Run Python scripts with UTF-8 enabled (`python -X utf8 ...`); log messages contain non-ASCII text.
 
@@ -148,7 +149,10 @@ sha256sum cityscapes_val.zip                                   # Linux/macOS/Git
 ```powershell
 Get-FileHash cityscapes_val.zip -Algorithm SHA256              # Windows PowerShell
 ```
-Unzipping on a real Colab session has **not** been checked.
+B0 was run once on a Colab T4 on data unzipped from this zip and from `acdc_trainval_dev.zip` (both copied to Drive separately;
+section 10). Two limits: the sha256 of the two zip files on Drive was not compared with the originals, and the unzip step used
+`-q` in a cell without `set -e`, so the evidence is that all images were read and the mIoU values matched the references, not an
+unzip log.
 
 ## 4. Checkpoint
 
@@ -178,7 +182,10 @@ python -X utf8 -m pytest -q
 ```
 
 Tests that need local data, the checkpoint, or git-ignored reference files skip themselves with a stated reason; on a
-clean clone expect a few skips and no failures.
+clean clone expect a few skips and no failures. On a clean Colab T4 session at commit `69f9e61699dd8787e8b2a283ef12fb93193033eb` the result was
+**181 passed, 8 skipped** (4 need `data_sample/`, 3 need the `runs/` folders of the author's machine, 1 needs the git-ignored
+`third_party_ref/`). A skipped test was not run, so it does not count as a pass. On the author's machine, which has the data
+and the runs, the same suite gave 189 passed.
 
 Four scripts take **no arguments** and run immediately (do not call them with `--help`). `check_checkpoint.py` and
 `check_batch_invariance.py` write a log folder under `runs/`; `smoke_loader.py` and `check_env.py` only print to the screen.
@@ -214,7 +221,8 @@ Each run creates `runs/<name>_<timestamp>/` with the config copy, `log.txt` and 
 | B0, ACDC validation (402 images) | 25.35 | 60.50 | per condition below |
 
 ACDC validation, B0, mIoU (%): fog 25.42, night 11.18, rain 32.74, snow 25.08. Every mean covers 19 classes.
-The numbers were measured on an RTX 3050 Laptop GPU; the last digits may differ on another GPU (not checked).
+The numbers were measured on an RTX 3050 Laptop GPU. One run of each of the two B0 evaluations on a Colab T4 (section 10) gave
+mIoU values within 0.001 of them (the tolerance used, on the 0-1 scale, i.e. 0.1 percentage points); other GPUs were not checked.
 
 ## 7. Reproducing B1 (AdaBN)
 
@@ -286,7 +294,24 @@ recorded, and it is not needed to run anything.
 - Choose designs and hyper-parameters on the ACDC validation split only. The ACDC test set is evaluated once, at the end.
 - Do not edit `splits/` or `docs/protocol.md` without telling the data owner; shared files change through pull requests.
 
-## 10. Colab recipe (UNTESTED: not yet run on a real Colab session)
+## 10. Colab recipe (checked once, 2026-11-29, on a Colab T4: B0 inference only)
+
+Checked on one Colab session: commit `69f9e61699dd8787e8b2a283ef12fb93193033eb`, Tesla T4 (14.56 GiB), Python 3.13.16, torch 2.14.1+cu130,
+numpy 2.4.6, opencv-python-headless 5.0.0.93, PyYAML 6.0.3, pytest 8.4.2, psutil 5.9.5, installed with
+`pip install -r requirements.txt` (all six packages differ from `requirements-lock.txt`).
+
+| Check (one run each) | Result |
+|---|---|
+| Checkpoint sha256 | matched `8eb11fd679610d892ccbbd777c5e9338ce0aa9ece70f8f420532eb4cbe242b80` |
+| B0 on acdc_valid, mIoU | 0.253511867710632 (reference 0.2535118796), within the tolerance 0.001 |
+| B0 on Cityscapes val, mIoU | 0.7459569566627466 (reference 0.745957), within the tolerance 0.001 |
+| `pytest -q` | 181 passed, 8 skipped (4 need `data_sample/`, 3 need the author's `runs/`, 1 needs `third_party_ref/`) |
+
+Limits: only B0 inference was run; `adapt_bn.py` (B1) and training were not run on Colab; no timing or VRAM numbers from the T4 are
+reported here. The evaluation read all 402 ACDC validation images from `/content/data/acdc_trainval_dev` and all 500 Cityscapes
+val images. The session used `cp configs/paths_colab.yaml configs/paths_local.yaml`. In that session the shell cell had no
+`set -e` (the cell below adds it, which was not part of the tested session), and `check_checkpoint.py` stopped with a
+`ZeroDivisionError` because `data_sample/` was missing; it now stops with a message instead (see below).
 
 ```python
 # Colab cell 1: mount Drive and get the code
@@ -296,9 +321,10 @@ drive.mount('/content/drive')
 
 ```bash
 %%bash
+set -e
 # Colab cell 2: the %%bash magic must be the first line, so that `cd` persists between the lines below.
 # Adjust the Drive folder to where your archives are.
-git clone <URL of this repository> /content/repo && cd /content/repo
+git clone https://github.com/tanq1965/DL-Assignment-261 /content/repo && cd /content/repo
 mkdir -p /content/data/acdc_trainval_dev /content/data/cityscapes
 unzip -q /content/drive/MyDrive/DL-Assignment-261/acdc_trainval_dev.zip -d /content/data/acdc_trainval_dev
 unzip -q /content/drive/MyDrive/DL-Assignment-261/cityscapes_val.zip   -d /content/data/cityscapes
@@ -306,10 +332,28 @@ cp configs/paths_colab.yaml configs/paths_local.yaml      # the scripts read pat
 mkdir -p pretrained
 wget -O pretrained/model_final_v2_city.pth https://github.com/CoinCheung/BiSeNet/releases/download/0.1.0/model_final_v2_city.pth
 sha256sum pretrained/model_final_v2_city.pth              # must print 8eb11fd679610d892ccbbd777c5e9338ce0aa9ece70f8f420532eb4cbe242b80
-pip install -r requirements.txt                           # lower bounds only (no upper bounds), so an existing torch that meets them should be kept; opencv-python-headless may be installed next to Colab's opencv-python (both NOT yet checked on real Colab)
-python -X utf8 -m pytest -q
-python -X utf8 scripts/check_checkpoint.py                # also needs data_sample/ (see section 3)
+pip install -r requirements.txt                           # lower bounds only (no upper bounds); on the tested session this installed the versions listed above. Whether opencv-python-headless coexists with Colab's own opencv-python was not examined
+python -X utf8 -m pytest -q                               # tested session: 181 passed, 8 skipped
+python -X utf8 scripts/check_env.py                       # warns where versions differ from requirements-lock.txt; on the tested session all six packages differed (warnings, not errors)
+python -X utf8 scripts/eval_model.py --config configs/eval_b0_cityscapes.yaml --dataset cityscapes_val
+python -X utf8 scripts/eval_model.py --config configs/eval_b0_acdc_valid.yaml --dataset acdc_valid
+python -X utf8 -c "import json,glob; [print(p, json.load(open(p))['miou']) for p in sorted(glob.glob('runs/eval_b0_*/metrics.json'))]"
 ```
+
+To compare, read the `miou` field of `runs/<run name>/metrics.json` (run folders are named `eval_b0_cityscapes_<timestamp>` and
+`eval_b0_acdc_valid_<timestamp>`; the last command prints it) and check that it is within 0.001 of the reference:
+
+| Run | Reference | Tested T4 session | Accept if |
+|---|---|---|---|
+| `eval_b0_cityscapes` (Cityscapes val) | 0.745957 | 0.7459569566627466 | \|Δ\| ≤ 0.001 |
+| `eval_b0_acdc_valid` (ACDC valid) | 0.2535118796 | 0.253511867710632 | \|Δ\| ≤ 0.001 |
+
+To run the cell again, delete `/content/repo` first (or use Runtime -> Disconnect and delete runtime), because `git clone` fails
+if the folder exists.
+
+`scripts/check_checkpoint.py` is not in the recipe: it needs `data_sample/`, which is not distributed with the repository (create it
+with `python -X utf8 scripts/pack_subsets.py --dataset acdc` and unzip `data_sample.zip` into `data_sample/`, section 3). Without
+`data_sample/` it stops with a message that names the missing folder and exits with a non-zero code.
 
 The two archives `acdc_trainval_dev.zip` and `cityscapes_val.zip` are sub-archives that you create once on a machine
 that holds the original archives and copy to Drive.
@@ -317,13 +361,17 @@ that holds the original archives and copy to Drive.
 - `acdc_trainval_dev.zip`: made by `scripts/pack_subsets.py --dataset acdc` (section 3, used on a local machine).
 - `cityscapes_val.zip`: made by `python -X utf8 scripts/pack_subsets.py --dataset cityscapes` on a machine with the extracted
   Cityscapes folders (section 3 describes it and the checks that were run: 1,000 entries, 1,191,016,726 bytes, sha256
-  `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`). After copying it from Drive, compare the hash with `sha256sum` or `Get-FileHash` as shown there. Unzipping into
-  `/content/data/cityscapes` on a real Colab session is **not yet checked**.
+  `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`). After copying it from Drive, compare the hash with `sha256sum` or `Get-FileHash` as shown there.
+  On the tested Colab T4 session B0 was run on data unzipped from this zip (copied to Drive), once; the limits are those given
+  in section 3.
 
-`requirements.txt` installs `opencv-python-headless`, which may coexist with the `opencv-python` that Colab already has
-(not checked).
-`configs/paths_colab.yaml` holds proposed Colab paths that are not yet verified. Expect differences from the numbers in
-this file on a T4 (different GPU, different PyTorch build); the measurements here are from an RTX 3050 Laptop GPU.
+`requirements.txt` installs `opencv-python-headless` (version 5.0.0.93 on the tested session); whether it coexists with the
+`opencv-python` that Colab already ships was not examined.
+The tested session used `cp configs/paths_colab.yaml configs/paths_local.yaml`. The keys that `scripts/eval_model.py` uses for
+`acdc_valid` and `cityscapes_val` were exercised by that run: `pretrained_ckpt`, `runs_dir` (through `scripts/_common.py`),
+`acdc_trainval_root` and `cityscapes_root`. The other keys in that file (`data_sample_dir`, `acdc_raw_dir`, `acdc_gt_zip`,
+`acdc_rgb_zip`, `cityscapes_raw_dir`, `cityscapes_gt_zip`, `cityscapes_rgb_zip`, `pack_output_dir`, `drive_dir`, `data_dir`) were not
+checked. The timing and memory numbers in this file are from an RTX 3050 Laptop GPU.
 
 ## 11. Acknowledgements and licenses
 

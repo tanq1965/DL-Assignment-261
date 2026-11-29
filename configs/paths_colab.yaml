@@ -1,4 +1,4 @@
-# Đường dẫn trên Colab (Linux, phân biệt hoa thường). CHƯA kiểm trên Colab thật.
+# Đường dẫn trên Colab (Linux, phân biệt hoa thường). Đã dùng một lần trên Colab T4 (2026-11-29, B0): các khoá pretrained_ckpt, runs_dir, acdc_trainval_root, cityscapes_root được dùng thật; các khoá còn lại chưa kiểm.
 # Cách dùng: các script đọc configs/paths_local.yaml (scripts/_common.py), nên trên Colab chạy
 #   cp configs/paths_colab.yaml configs/paths_local.yaml
 # (scripts/pack_subsets.py --dataset cityscapes đọc configs/paths_local.yaml: cityscapes_root và pack_output_dir; không đọc file này.)
