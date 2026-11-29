@@ -1,4 +1,4 @@
-# Tối thiểu để chạy mã. Cận dưới suy từ API mà mã dùng; CHƯA kiểm dưới các bản trong requirements-lock.txt. Không cận trên.
+# Tối thiểu để chạy mã. Cận dưới suy từ API mà mã dùng; đã chạy ở bộ phiên bản T4 ghi ở README mục 10, CHƯA kiểm ở các bản gần cận dưới. Không cận trên.
 # Colab có sẵn torch/OpenCV riêng: giữ nguyên các bản đó nếu đã đủ cận dưới. Cài torch bản CUDA theo README TRƯỚC khi chạy lệnh này.
 torch>=2.0               # torch.load(weights_only=True), torch.nanmean, torch.cuda.OutOfMemoryError, torch.backends.cuda.matmul.allow_tf32
 numpy>=1.24              # np.random.default_rng; mã không dùng alias đã bị bỏ ở numpy 2 (np.float, np.bool8...)

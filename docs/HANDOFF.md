@@ -2,7 +2,7 @@
 
 Tài liệu nội bộ (tiếng Việt). README.md (tiếng Anh) là bản nộp; file này nói thêm những gì hai bạn cần để làm tiếp.
 Quy tắc tiền xử lý và đánh giá nằm ở [protocol.md](protocol.md); lệnh cài đặt, dữ liệu, checkpoint và tái lập ở
-[../README.md](../README.md). **Mọi con số dưới đây đo trên RTX 3050 Laptop, chưa có số nào trên Colab/T4.**
+[../README.md](../README.md). **Mọi con số dưới đây đo trên RTX 3050 Laptop; trên Colab T4 mới có hai số B0 (README mục 10), chưa có số nào khác.**
 
 ## 1. Hiện trạng
 
@@ -12,7 +12,7 @@ Quy tắc tiền xử lý và đánh giá nằm ở [protocol.md](protocol.md); 
 | B0 (mô hình gốc), B1 (AdaBN, ba biến thể) | xong, số ở mục 6 |
 | B2 (BN affine), B3 (chỉ decoder) | chưa làm (A làm, cần mã huấn luyện) |
 | Phương pháp P (B), so sánh/ablation/chi phí (C) | chưa làm |
-| Chạy trên Colab | **CHƯA kiểm** (mục 9) |
+| Chạy trên Colab | B0 suy luận đã kiểm một lần trên Colab T4 (2026-11-29); `adapt_bn.py`/B1 và huấn luyện **chưa kiểm** (mục 9) |
 | Train lại BiSeNetV2 trên Cityscapes | không làm; dùng checkpoint công khai release 0.1.0 (README mục 4), tái lập 74,60 mIoU trên Cityscapes val (tác giả công bố 74,52) |
 
 ## 2. Dùng gì có sẵn (cho B)
@@ -205,11 +205,14 @@ Hạn chế đã biết (đọc trước khi diễn giải bảng):
 
 ## 9. Điều CHƯA kiểm
 
-- **Colab**: công thức Colab trong README và `configs/paths_colab.yaml` chưa chạy trên phiên Colab thật. Cụ thể chưa
-  kiểm: phiên bản Python/torch/OpenCV của Colab với `requirements.txt`, tốc độ và giới hạn VRAM của T4 (fp32), số
-  worker của `DataLoader` trên Linux, đường dẫn `/content/...`. Các script đọc `configs/paths_local.yaml`; trên Colab
-  hãy `cp configs/paths_colab.yaml configs/paths_local.yaml`.
-- `cityscapes_val.zip` (cho Colab): tạo và kiểm trên máy A bằng `python -X utf8 scripts/pack_subsets.py --dataset cityscapes` (đọc `cityscapes_root` và `pack_output_dir` trong `paths_local.yaml`; chỉ val, chỉ `*_leftImg8bit.png` và `*_gtFine_labelIds.png`). Đã kiểm: 1.000 entry (500 ảnh + 500 nhãn), 1.191.016.726 byte, sha256 `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`, sha256 từng entry khớp nguồn, không entry nào chứa dấu `\`, giải nén ra 500 cặp ảnh-nhãn đọc được bằng `src/data/cityscapes_val.py`; gói hai lần cho cùng sha256 (trên một máy). **Chưa kiểm giải nén trên Colab thật.** Hash sau khi tải từ Drive: `sha256sum cityscapes_val.zip` hoặc `Get-FileHash cityscapes_val.zip -Algorithm SHA256`.
-- Chưa có số nào trên GPU khác RTX 3050; nghi ngờ chênh ở chữ số cuối giữa các GPU là hợp lý nhưng chưa đo.
-- Cận dưới trong `requirements.txt` (torch>=2.0, numpy>=1.24, …) suy từ API mã dùng, **chưa kiểm** dưới các bản trong `requirements-lock.txt` (bộ đã kiểm trên một máy).
+- **Colab**: đã kiểm B0 suy luận một lần trên Colab T4 ngày 2026-11-29 (README mục 10: commit `69f9e61699dd8787e8b2a283ef12fb93193033eb`,
+  Python 3.13.16, torch 2.14.1+cu130, numpy 2.4.6, opencv-python-headless 5.0.0.93, PyYAML 6.0.3, pytest 8.4.2,
+  psutil 5.9.5; checkpoint sha256 khớp; mIoU B0 trên acdc_valid 0.253511867710632 và trên Cityscapes val
+  0.7459569566627466, cả hai trong |Δ| ≤ 0.001 so với mốc; pytest 181 passed, 8 skipped). Còn **chưa kiểm** trên Colab:
+  `adapt_bn.py`/B1 và huấn luyện; tốc độ và VRAM của T4 trong các việc đó. Các script đọc `configs/paths_local.yaml`; trên
+  Colab hãy `cp configs/paths_colab.yaml configs/paths_local.yaml` (lần kiểm đã làm đúng như vậy; các khoá `eval_model.py`
+  dùng cho `acdc_valid` và `cityscapes_val` đã được dùng thật, các khoá còn lại trong file đó chưa kiểm).
+- `cityscapes_val.zip` (cho Colab): tạo và kiểm trên máy A bằng `python -X utf8 scripts/pack_subsets.py --dataset cityscapes` (đọc `cityscapes_root` và `pack_output_dir` trong `paths_local.yaml`; chỉ val, chỉ `*_leftImg8bit.png` và `*_gtFine_labelIds.png`). Đã kiểm: 1.000 entry (500 ảnh + 500 nhãn), 1.191.016.726 byte, sha256 `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`, sha256 từng entry khớp nguồn, không entry nào chứa dấu `\`, giải nén ra 500 cặp ảnh-nhãn đọc được bằng `src/data/cityscapes_val.py`; gói hai lần cho cùng sha256 (trên một máy). B0 đã chạy trên dữ liệu giải nén từ hai zip này (Drive), một lần, trên Colab T4. Giới hạn: (a) chưa so sha256 của hai file zip trên Drive với bản gốc; (b) bước unzip dùng `-q` và lần chạy không có `set -e`, nên bằng chứng là đọc đủ ảnh (402 ảnh ACDC, 500 ảnh Cityscapes) và số khớp mốc, không phải log giải nén. Hash sau khi tải từ Drive: `sha256sum cityscapes_val.zip` hoặc `Get-FileHash cityscapes_val.zip -Algorithm SHA256`.
+- Số liệu trên GPU khác RTX 3050: chỉ có hai số B0 trên T4 (một lần chạy mỗi số, trong |Δ| ≤ 0.001 so với mốc); chưa có số nào cho B1 hay huấn luyện.
+- Cận dưới trong `requirements.txt` (torch>=2.0, numpy>=1.24, …) suy từ API mã dùng: kiểm tại bộ phiên bản T4 đã ghi (pytest 8.4.2 và psutil 5.9.5 thấp hơn lock vẫn pass); **chưa kiểm** ở các bản gần cận dưới (ví dụ pytest 7.x, psutil 5.1, torch 2.0).
 - B2, B3, P chưa có mã.
