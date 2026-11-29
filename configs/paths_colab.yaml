@@ -1,7 +1,7 @@
 # Đường dẫn trên Colab (Linux, phân biệt hoa thường). CHƯA kiểm trên Colab thật.
 # Cách dùng: các script đọc configs/paths_local.yaml (scripts/_common.py), nên trên Colab chạy
 #   cp configs/paths_colab.yaml configs/paths_local.yaml
-# (scripts/pack_subsets.py --dataset cityscapes đọc trực tiếp file này.)
+# (scripts/pack_subsets.py --dataset cityscapes đọc configs/paths_local.yaml: cityscapes_root và pack_output_dir; không đọc file này.)
 # Mỗi phiên: sao archive từ Drive vào data_dir rồi giải nén (đọc ảnh trực tiếp từ Drive rất chậm):
 #   acdc_trainval_dev.zip -> acdc_trainval_root ; cityscapes_val.zip -> cityscapes_root
 
@@ -12,7 +12,8 @@ cityscapes_root: /content/data/cityscapes            # chứa leftImg8bit/val v�
 acdc_trainval_root: /content/data/acdc_trainval_dev  # chứa rgb_anon/ và gt/ (giải nén acdc_trainval_dev.zip)
 data_sample_dir: data_sample                         # chỉ cần cho check_checkpoint/check_batch_invariance/smoke_loader
 
-# Khoá cho scripts/pack_subsets.py (chỉ cần khi đóng gói zip con từ zip gốc)
+# Khoá cho scripts/pack_subsets.py (chỉ cần khi đóng gói zip con từ zip gốc).
+# Ba khoá cityscapes_raw_dir/cityscapes_gt_zip/cityscapes_rgb_zip chỉ dùng cho hàm pack_cityscapes (từ hai zip gốc); CLI hiện không gọi hàm đó.
 acdc_raw_dir: /content/raw/acdc                      # chứa gt_trainval.zip, rgb_anon_trainvaltest.zip
 acdc_gt_zip: gt_trainval.zip
 acdc_rgb_zip: rgb_anon_trainvaltest.zip

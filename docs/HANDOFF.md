@@ -28,14 +28,14 @@ Các hàm dưới đây có chữ ký thật trong mã (số dòng tính tại t
 | Dataloader tái lập | `make_loader(dataset, batch_size, shuffle, seed, num_workers=0, **kw)` | `src/data/acdc_dataset.py:117` |
 | Dự đoán lúc eval | `predict_labels(net, imgs, out_size, data_cfg, input_size=None)` (làm tròn bội 32, upsample, argmax) | `src/engine/predict.py:22` |
 | Kích thước eval từ config | `resolve_eval_size(cfg["data"]["eval_size"])` (`"native"` thành `None`) | `src/engine/predict.py:11` |
-| Metric | `ConfusionMatrix(n_classes=19, ignore_label=255)`, `.update(preds, labels)`, `.compute()` | `src/engine/metrics.py:7` |
-| Thiết lập chạy | `setup_runtime(deterministic=False, log=None)`: tắt TF32, `cudnn.benchmark=False` | `src/engine/runtime.py:16` |
+| Metric | `ConfusionMatrix(n_classes=19, ignore_label=255)`, `.update(preds, labels)`, `.compute()` | `src/engine/metrics.py:7` (lớp), `:14` (`update`), `:24` (`compute`) |
+| Thiết lập chạy | `setup_runtime(deterministic=False, log=None)`: tắt TF32, `cudnn.benchmark=False` | `src/engine/runtime.py:17` |
 | CUDA dùng được? | `cuda_usable()`: `is_available()` và `device_count() > 0` | `src/engine/runtime.py:34` |
 | Chọn thiết bị theo config | `require_device(requested)`: trả `requested`; nếu là `"cuda"` mà không dùng được thì `SystemExit` có thông báo | `src/engine/runtime.py:42` |
-| Hàng rào VRAM | `VramGuard.from_config(cfg["runtime"], log=...)`, gọi `guard.check(step)` sau mỗi bước | `src/engine/runtime.py:41,56` |
+| Hàng rào VRAM | `VramGuard.from_config(cfg["runtime"], log=...)`, gọi `guard.check(step)` sau mỗi bước | `src/engine/runtime.py:62` (lớp `VramGuard`), `:77` (`from_config`), `:84` (`check`) |
 | Seed | `set_seed(seed)` | `src/engine/seed.py:8` |
 | Log một lần chạy | `RunLogger(runs_dir, run_name, config_path, seed=None)`: ghi `config.yaml`, `log.txt`, `metrics.json` | `src/engine/logger.py:8` |
-| Thống kê BN (AdaBN) | `extract_bn_stats`, `load_bn_stats(net, path_or_dict)` | `src/engine/adabn.py` |
+| Thống kê BN (AdaBN) | `extract_bn_stats`, `load_bn_stats(net, path_or_dict)` | `src/engine/adabn.py:53` (`extract_bn_stats`), `:77` (`load_bn_stats`) |
 
 Ví dụ ngắn, **chạy từ gốc repo** (giá trị `head_mid_chan` luôn lấy từ config, không ghi cứng):
 
@@ -131,7 +131,7 @@ Với Cityscapes val (`--dataset cityscapes_val`) `metrics.json` có các khoá:
 
 1. Viết file config YAML trong `configs/` (mọi lần chạy đều có config; ghi seed, độ phân giải, `num_workers`, batch).
    Đặt tên có tiền tố phương pháp (ví dụ `train_b2_*.yaml`, `eval_b2_*.yaml`).
-2. Lấy seed từ `cfg["seed"]` (`set_seed`), gọi `setup_runtime(...)`, dùng `VramGuard` nếu chạy GPU 4 GiB.
+2. Lấy seed từ `cfg["seed"]` (`set_seed`), gọi `setup_runtime(...)`, dùng `VramGuard` khi chạy trên GPU: ngưỡng mặc định là 90% tổng VRAM của GPU hiện tại (`runtime.vram_guard_gib: null` trong `configs/base.yaml`), hoặc đặt `runtime.vram_guard_gib` (GiB, so với `max_memory_reserved`) trong config nếu muốn ngưỡng khác.
 3. Ghi log bằng `RunLogger`: config được sao vào `runs/<tên>/`, kết quả vào `metrics.json`.
 4. Dùng cùng đường đánh giá: tập `acdc_valid`, `eval_size: native`, single-scale, không flip, `predict_labels` +
    `ConfusionMatrix`, cùng tên 19 lớp (`CLASS_NAMES` trong `scripts/eval_model.py`), cùng định dạng `metrics.json`.
@@ -209,6 +209,7 @@ Hạn chế đã biết (đọc trước khi diễn giải bảng):
   kiểm: phiên bản Python/torch/OpenCV của Colab với `requirements.txt`, tốc độ và giới hạn VRAM của T4 (fp32), số
   worker của `DataLoader` trên Linux, đường dẫn `/content/...`. Các script đọc `configs/paths_local.yaml`; trên Colab
   hãy `cp configs/paths_colab.yaml configs/paths_local.yaml`.
+- `cityscapes_val.zip` (cho Colab): tạo và kiểm trên máy A bằng `python -X utf8 scripts/pack_subsets.py --dataset cityscapes` (đọc `cityscapes_root` và `pack_output_dir` trong `paths_local.yaml`; chỉ val, chỉ `*_leftImg8bit.png` và `*_gtFine_labelIds.png`). Đã kiểm: 1.000 entry (500 ảnh + 500 nhãn), 1.191.016.726 byte, sha256 `f1bb82b0716110a6f200bff1d53630fef34fcc50ad219fe745ec62ec5a8832c7`, sha256 từng entry khớp nguồn, không entry nào chứa dấu `\`, giải nén ra 500 cặp ảnh-nhãn đọc được bằng `src/data/cityscapes_val.py`; gói hai lần cho cùng sha256 (trên một máy). **Chưa kiểm giải nén trên Colab thật.** Hash sau khi tải từ Drive: `sha256sum cityscapes_val.zip` hoặc `Get-FileHash cityscapes_val.zip -Algorithm SHA256`.
 - Chưa có số nào trên GPU khác RTX 3050; nghi ngờ chênh ở chữ số cuối giữa các GPU là hợp lý nhưng chưa đo.
 - Cận dưới trong `requirements.txt` (torch>=2.0, numpy>=1.24, …) suy từ API mã dùng, **chưa kiểm** dưới các bản trong `requirements-lock.txt` (bộ đã kiểm trên một máy).
 - B2, B3, P chưa có mã.
