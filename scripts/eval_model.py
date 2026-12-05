@@ -18,6 +18,7 @@ from src.data.acdc_dataset import make_loader
 from src.data.acdc_dataset import ACDCDataset
 from src.data.acdc_listing import CONDITIONS, parse_rgb
 from src.data.cityscapes_val import CityscapesVal
+from src.engine import finetune as FT
 from src.engine.adabn import load_bn_stats, sha256_file as _sha
 from src.engine.measure import net_input_size
 from src.engine.metrics import ConfusionMatrix
@@ -66,9 +67,25 @@ def maybe_load_bn_stats(net, ec, lg):
 
 
 def maybe_load_finetuned(net, ec, lg):
-    """KHUNG RỖNG (pha 1): nạp model.finetuned (tham số B2/B3 đã huấn luyện) nếu config có; trả dict cho
-    metrics.json["model"]["finetuned_params"] hoặc None."""
-    raise NotImplementedError("chưa viết (pha 2)")
+    """Nếu config có model.finetuned (file tham số B2/B3 đã huấn luyện, dạng {"method", "state", "meta"}): nạp bằng
+    torch.load(weights_only=True), kiểm strict tập khoá theo phương pháp, chép vào net; trả dict cho
+    metrics.json["model"]["finetuned_params"]. Không có khoá thì trả None (net giữ nguyên)."""
+    rel = (ec.get("model") or {}).get("finetuned")
+    if not rel:
+        return None
+    path = Path(rel)
+    if not path.is_absolute():
+        path = ROOT / rel
+    obj = torch.load(path, map_location="cpu", weights_only=True)
+    method = obj["method"]
+    FT.load_finetuned(net, obj["state"], method)
+    names = FT.expected_trainable_names(net, method)
+    meta = obj.get("meta") or {}
+    info = {"method": method, "n_params": int(sum(v.numel() for k, v in obj["state"].items() if k in names)),
+            "path": str(rel), "sha256": _sha(path), "run_id": meta.get("run_id"), "epoch": meta.get("epoch")}
+    lg.log(f"finetuned={rel} method={method} n_params={info['n_params']} sha256={info['sha256']} "
+           f"run_id={info['run_id']} epoch={info['epoch']} (strict)")
+    return info
 
 
 def condition_counts(rgb_paths):
@@ -83,7 +100,34 @@ def summarize_cm(cm):
     return {"miou": r["miou"], "iou": r["iou"], "n_classes_in_mean": r["n_classes_in_mean"], "pixel_acc": r["pixel_acc"]}
 
 
-def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn=(None, None)):
+def evaluate_acdc_loop(net, ds, dl, cfg, input_size, dev, cm, cms, guard=None, log=None, log_every=50):
+    """Vòng đánh giá ACDC dùng chung (eval_model.py và huấn luyện B2/B3): predict_labels native, cộng dồn ma trận tổng
+    `cm` và ma trận từng điều kiện `cms` (điều kiện lấy từ ds.rgb_paths[i]). Không đổi chế độ train/eval của net
+    (người gọi đặt net.eval()). Trả {"shapes", "net_shapes", "model_sec", "total_sec"}."""
+    shapes, net_shapes, t_model = set(), set(), 0.0
+    t0 = time.perf_counter()
+    for i, (x, y) in enumerate(dl):
+        cond = parse_rgb(ds.rgb_paths[i])["cond"]
+        x = x.to(dev)
+        shapes.add(tuple(x.shape[2:]))
+        net_shapes.add(tuple(net_input_size(input_size, x.shape[2:], cfg['data']['eval_round_divisor'])))
+        if dev == "cuda":
+            torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        pred = predict_labels(net, x, y.shape[1:], cfg["data"], input_size)
+        if dev == "cuda":
+            torch.cuda.synchronize()
+        t_model += time.perf_counter() - t1
+        cm.update(pred, y)
+        cms[cond].update(pred, y)
+        if guard:
+            guard.check(i + 1)
+        if log and ((i + 1) % log_every == 0 or i + 1 == len(ds)):
+            log(f"{i+1}/{len(ds)} mIoU(tạm)={cm.compute()['miou']*100:.2f} {time.perf_counter()-t0:.1f}s")
+    return {"shapes": shapes, "net_shapes": net_shapes, "model_sec": t_model, "total_sec": time.perf_counter() - t0}
+
+
+def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn=(None, None), fin=None):
     """ACDC valid của nhóm (acdc_valid.txt), batch 1, không xáo trộn; điều kiện lấy từ ds.rgb_paths[i].
     Tích luỹ confusion matrix tổng và riêng từng điều kiện. Phép đo, không có ngưỡng."""
     root = paths["acdc_trainval_root"]
@@ -106,27 +150,8 @@ def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn=(None, Non
     guard = VramGuard.from_config(cfg["runtime"], log=lg.log) if dev == "cuda" else None
     if dev == "cuda":
         torch.cuda.reset_peak_memory_stats()
-    shapes, net_shapes, t_model = set(), set(), 0.0
-    t0 = time.perf_counter()
-    for i, (x, y) in enumerate(dl):
-        cond = parse_rgb(ds.rgb_paths[i])["cond"]
-        x = x.to(dev)
-        shapes.add(tuple(x.shape[2:]))
-        net_shapes.add(tuple(net_input_size(input_size, x.shape[2:], cfg['data']['eval_round_divisor'])))
-        if dev == "cuda":
-            torch.cuda.synchronize()
-        t1 = time.perf_counter()
-        pred = predict_labels(net, x, y.shape[1:], cfg["data"], input_size)
-        if dev == "cuda":
-            torch.cuda.synchronize()
-        t_model += time.perf_counter() - t1
-        cm.update(pred, y)
-        cms[cond].update(pred, y)
-        if guard:
-            guard.check(i + 1)
-        if (i + 1) % ec["log_every"] == 0 or i + 1 == len(ds):
-            lg.log(f"{i+1}/{len(ds)} mIoU(tạm)={cm.compute()['miou']*100:.2f} {time.perf_counter()-t0:.1f}s")
-    total = time.perf_counter() - t0
+    r = evaluate_acdc_loop(net, ds, dl, cfg, input_size, dev, cm, cms, guard=guard, log=lg.log, log_every=ec["log_every"])
+    shapes, net_shapes, t_model, total = r["shapes"], r["net_shapes"], r["model_sec"], r["total_sec"]
     tot = summarize_cm(cm)
     per = {c: summarize_cm(cms[c]) for c in CONDITIONS}
     assert torch.equal(cm.mat, sum(cms[c].mat for c in CONDITIONS)), "ma trận tổng != tổng ma trận điều kiện"
@@ -152,7 +177,7 @@ def run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn=(None, Non
         "dataset": a.dataset, "list": ec["list"], "n_images": len(ds), "n_per_condition": cnt,
         "checkpoint": paths["pretrained_ckpt"], "checkpoint_sha256": sha, "head_mid_chan": hm,
         "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes), "net_input_shapes": sorted(net_shapes),
-        "bn_stats": bn[0], "bn_stats_sha256": bn[1],
+        "bn_stats": bn[0], "bn_stats_sha256": bn[1], "model": {"finetuned_params": fin},
         "miou": tot["miou"], "iou": dict(zip(CLASS_NAMES, tot["iou"])), "pixel_acc": tot["pixel_acc"],
         "n_classes_in_mean": tot["n_classes_in_mean"],
         "per_condition": {c: {"n_images": cnt[c], "miou": per[c]["miou"], "iou": dict(zip(CLASS_NAMES, per[c]["iou"])),
@@ -188,11 +213,12 @@ def main():
     net = load_eval_model(ckpt, cfg["num_classes"], hm).to(dev)
     lg.log(f"head_mid_chan={hm}; net.training={net.training} aux_mode={net.aux_mode}")
     bn = maybe_load_bn_stats(net, ec, lg)
+    fin = maybe_load_finetuned(net, ec, lg)
     input_size = resolve_eval_size(cfg["data"]["eval_size"])
     lg.log(f"eval_size={cfg['data']['eval_size']} -> input_size={input_size} (làm tròn bội {cfg['data']['eval_round_divisor']})")
 
     if a.dataset == "acdc_valid":
-        return run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn)
+        return run_acdc(a, ec, cfg, paths, lg, net, input_size, dev, sha, hm, bn, fin)
 
     ds = CityscapesVal(paths["cityscapes_root"], ROOT / ec["list"], cfg["data"], cfg["ignore_label"])
     assert len(ds) == ec["expected_n_images"], f"{len(ds)} ảnh != {ec['expected_n_images']}"
@@ -250,7 +276,7 @@ def main():
     lg.save_metrics({
         "dataset": a.dataset, "n_images": len(ds), "checkpoint": paths["pretrained_ckpt"], "checkpoint_sha256": sha,
         "head_mid_chan": hm, "eval_size": cfg["data"]["eval_size"], "input_shapes": sorted(shapes), "net_input_shapes": sorted(net_shapes),
-        "bn_stats": bn[0], "bn_stats_sha256": bn[1],
+        "bn_stats": bn[0], "bn_stats_sha256": bn[1], "model": {"finetuned_params": fin},
         "miou": res["miou"], "miou_plus1": m1, "iou": dict(zip(CLASS_NAMES, res["iou"])),
         "iou_plus1": dict(zip(CLASS_NAMES, ious1)), "pixel_acc": res["pixel_acc"],
         "n_classes_in_mean": res["n_classes_in_mean"], "reference_miou_plus1": ref,

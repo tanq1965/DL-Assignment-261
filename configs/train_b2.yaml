@@ -1,0 +1,29 @@
+# B2: chỉ train weight và bias của 54 BN trên đường forward (15.792 tham số), toàn mạng ở eval (BN dùng thống kê của
+# checkpoint, Dropout tắt). Thiết kế ghi trước khi chạy; không đổi sau khi thấy kết quả. Seed và lr được runner ghi đè.
+# Dữ liệu: acdc_train (TrainTransform theo protocol: hflip 0,5; scale 0,25-2,0; crop 512x1024; ColorJitter tắt).
+# Chọn checkpoint theo mIoU acdc_valid (đường eval native như eval_model.py). Không dùng tập test.
+name: train_b2
+method: b2
+optimizer: Adam
+weight_decay: 0
+lr: 1.0e-3                  # một trong lưới {1e-3, 1e-4}; runner truyền --lr
+seed: 0                     # runner truyền --seed
+lr_schedule: poly           # lr = lr0 * (1 - bước / tổng_bước)^0,9, về 0, cập nhật mỗi bước
+poly_power: 0.9
+loss: ce_main_ignore        # cross-entropy ignore 255 trên logits chính, không dùng đầu phụ
+batch_size: 2
+num_workers: 2              # giữ cùng giá trị cho mọi lần chạy; seed DataLoader theo (seed, epoch)
+dtype: fp32
+device: cuda
+epochs: 16
+eval_epochs: [4, 8, 12, 16]
+train_list: splits/acdc_train.txt
+valid_list: splits/acdc_valid.txt
+expected_n_train: 1198
+expected_n_valid: 402
+log_every: 100
+overfit:                    # kiểm trước khi train dài: một batch cố định (2 ảnh acdc_train theo seed), Adam, LR cố định
+  steps: 300
+  batch_size: 2
+  lr: 1.0e-3
+  loss_ratio_max: 0.9       # B2: loss cuối <= 0,9 x loss đầu và không NaN (kiểm lành mạnh, không phải kiểm dung lượng)

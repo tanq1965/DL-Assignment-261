@@ -1,0 +1,12 @@
+# Lưới huấn luyện B2/B3. mode full: mỗi phương pháp LR {1e-3, 1e-4} x seed {0, 1, 2} = 12 lần chạy; runner chỉ chạy,
+# KHÔNG chọn LR. Chọn LR để báo cáo làm ở bước tổng hợp (run_grid.py --summarize): trung bình best_valid_miou của 3 seed
+# theo từng LR, chênh <= lr_tie thì chọn LR nhỏ hơn. mode d025: seed 0 ở cả hai LR, chọn theo seed 0, seed 1 và 2 ở LR đó.
+# Ba seed của một phương pháp phải chạy cùng một loại GPU (runner kiểm theo tên GPU).
+mode: full
+methods: [b2, b3]
+lrs: [1.0e-3, 1.0e-4]
+seeds: [0, 1, 2]
+lr_tie: 0.001
+config:
+  b2: configs/train_b2.yaml
+  b3: configs/train_b3.yaml

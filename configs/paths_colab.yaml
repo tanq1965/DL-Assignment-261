@@ -25,3 +25,4 @@ pack_output_dir: /content/packed
 # Thư mục trên Drive và nơi giải nén mỗi phiên
 drive_dir: /content/drive/MyDrive/DL-Assignment-261  # chứa các zip con
 data_dir: /content/data
+train_out_dir: /content/drive/MyDrive/DL-Assignment-261/train   # trên Drive để giữ checkpoint khi phiên Colab bị ngắt

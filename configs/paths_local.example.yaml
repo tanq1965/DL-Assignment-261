@@ -9,3 +9,4 @@ pretrained_ckpt: pretrained/model_final_v2_city.pth
 runs_dir: runs
 cityscapes_root: D:/path/to/data/raw/cityscapes         # chứa leftImg8bit/ và gtFine/
 acdc_trainval_root: D:/path/to/data/acdc_trainval_dev   # nơi giải nén acdc_trainval_dev.zip
+train_out_dir: D:/path/to/train_out   # NGOÀI repo; checkpoint, last.pt, best_params.pt, final.json của mỗi lần huấn luyện B2/B3
