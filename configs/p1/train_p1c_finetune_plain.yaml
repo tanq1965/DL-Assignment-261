@@ -1,0 +1,28 @@
+# Method P1c (Person B) — baseline fine-tune ACDC THƯỜNG: không weather augmentation, không
+# consistency loss. Dùng để tách riêng đóng góp của "chỉ fine-tune trên ACDC có nhãn" trong ablation
+# (B0 -> P1c -> P1a -> P1, và B0 -> P1c -> P2a -> P2, xem scripts/p1/train_p1c_finetune_plain.py).
+# Cùng dữ liệu (splits/acdc_train.txt, 1198 ảnh) và cùng chiến lược đóng băng backbone
+# (model.detail + model.segment) như train_p1_weather_consistency.yaml, batch_size cùng SỐ ẢNH/bước
+# (không nhân đôi view) để so sánh công bằng số ảnh thấy mỗi bước/epoch.
+#
+# lr/epochs GIÁ TRỊ BAN ĐẦU, CHƯA ĐƯỢC TUNE — chạy --overfit-check trước (giống P1).
+name: train_p1c_finetune_plain
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2

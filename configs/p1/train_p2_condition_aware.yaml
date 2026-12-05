@@ -1,0 +1,55 @@
+# Method P2 (Person B), Condition-Aware Weather Augmentation + consistency loss. Giống
+# train_p1_weather_consistency.yaml (cùng dữ liệu, cùng đóng băng backbone, cùng loss CE+consistency)
+# NHƯNG view "weather" dùng ConditionAwareWeather (src/data/p1/weather_aug.py) thay vì RandomWeather:
+# biết real_condition (fog/night/rain/snow) của từng ảnh ACDC gốc để (1) không chồng synthetic CÙNG
+# LOẠI lên ảnh đã THẬT thuộc loại đó, (2) co hẹp cường độ theo `condition_policy` dưới đây — đặc biệt
+# ảnh night thật: không bao giờ bị làm tối thêm (không có "night" trong allowed của chính "night").
+#
+# RandomWeather (train_p1_weather_consistency.yaml) GIỮ NGUYÊN làm đối chứng — không sửa, không xoá.
+#
+# lr/epochs/batch_size GIÁ TRỊ BAN ĐẦU, CHƯA ĐƯỢC TUNE — chạy --overfit-check trước (giống P1).
+name: train_p2_condition_aware
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+# Range gốc của từng loại synthetic (giống train_p1_weather_consistency.yaml) — ConditionAwareWeather
+# co hẹp các range này về identity theo scale trong condition_policy, không áp trực tiếp.
+weather:
+  fog:
+    enabled: true
+    t_range: [0.35, 0.8]
+    airlight_rgb: [220, 220, 220]
+  night:
+    enabled: true
+    gamma_range: [1.4, 2.4]
+    brightness_range: [0.35, 0.7]
+    contrast_range: [0.55, 0.9]
+
+# Với mỗi real_condition (điều kiện thật của ảnh ACDC gốc): loại synthetic được phép áp (không bao
+# giờ chứa chính real_condition đó) + scale cường độ (0 = giữ ảnh gốc, 1 = cường độ như weather trên).
+condition_policy:
+  fog:   {allowed: [night], night_scale: 0.6}
+  night: {allowed: [fog],   fog_scale: 0.35}       # không bao giờ night-on-night; fog nhẹ vì nền đã rất tối
+  rain:  {allowed: [fog, night], fog_scale: 0.8, night_scale: 0.8}
+  snow:  {allowed: [fog, night], fog_scale: 0.6, night_scale: 0.7}
+
+consistency:
+  kind: mse
+  weight: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2

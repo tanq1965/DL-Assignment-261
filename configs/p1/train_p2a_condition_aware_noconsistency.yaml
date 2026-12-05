@@ -1,0 +1,45 @@
+# Ablation của P2: Condition-Aware Weather Augmentation, KHÔNG có consistency loss (consistency.weight: 0).
+# Dùng để C so sánh chuỗi baseline (B0) vs +fine-tune (P1c) vs +condition-aware augmentation (P2a) vs
+# +condition-aware augmentation+consistency (P2), đối chiếu song song với nhánh RandomWeather (P1a/P1).
+# Mọi tham số khác giống configs/p1/train_p2_condition_aware.yaml; chỉ consistency.weight đổi.
+name: train_p2a_condition_aware_noconsistency
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+weather:
+  fog:
+    enabled: true
+    t_range: [0.35, 0.8]
+    airlight_rgb: [220, 220, 220]
+  night:
+    enabled: true
+    gamma_range: [1.4, 2.4]
+    brightness_range: [0.35, 0.7]
+    contrast_range: [0.55, 0.9]
+
+condition_policy:
+  fog:   {allowed: [night], night_scale: 0.6}
+  night: {allowed: [fog],   fog_scale: 0.35}
+  rain:  {allowed: [fog, night], fog_scale: 0.8, night_scale: 0.8}
+  snow:  {allowed: [fog, night], fog_scale: 0.6, night_scale: 0.7}
+
+consistency:
+  kind: mse
+  weight: 0.0               # ablation: tắt consistency loss, vẫn train CE trên cả 2 view (clean + weather)
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2

@@ -1,0 +1,42 @@
+# Method P (Person B), chính: weather-aug (fog + night) + consistency loss. Train trên ACDC train CÓ
+# nhãn (splits/acdc_train.txt, 1198 ảnh). Đóng băng model.detail + model.segment (backbone pretrain
+# Cityscapes); chỉ train model.bga + model.head + 4 đầu phụ (xem scripts/p1/train_p1_weather_consistency.py).
+#
+# lr/epochs/batch_size dưới đây là GIÁ TRỊ BAN ĐẦU, CHƯA ĐƯỢC TUNE — chạy --overfit-check trước, rồi một
+# lần ngắn trên GPU để ước lượng thời gian/epoch (như scripts/overfit_one_batch.py và docs/HANDOFF.md §7),
+# TRƯỚC khi chốt epochs cho lần chạy dài; chọn trên splits/acdc_valid.txt, không chạm ACDC test.
+name: train_p1_weather_consistency
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2              # 2 ảnh x 2 view (clean+weather) mỗi bước; theo dõi VramGuard trên RTX 3050 4GB
+epochs: 20                 # GIÁ TRỊ BAN ĐẦU: ước lượng lại sau lần chạy ngắn đầu tiên
+log_every: 50
+save_every_epochs: 5       # 0 = tắt; ghi runs/<tên>/model_epoch<k>.pt ngoài model_final.pt cuối cùng
+
+aux_weight: 1.0            # trọng số mỗi đầu phụ, cùng quy ước overfit.yaml
+
+weather:
+  fog:
+    enabled: true
+    t_range: [0.35, 0.8]         # transmission; A (airlight) cố định, xem src/data/p1/weather_aug.py
+    airlight_rgb: [220, 220, 220]
+  night:
+    enabled: true
+    gamma_range: [1.4, 2.4]
+    brightness_range: [0.35, 0.7]
+    contrast_range: [0.55, 0.9]
+
+consistency:
+  kind: mse                # "mse" (mặc định, theo TASKS.md) hoặc "kl"
+  weight: 1.0               # GIÁ TRỊ BAN ĐẦU: chọn trên acdc_valid, không đổi sau khi thấy kết quả test
+
+overfit_check:              # --overfit-check: MỘT batch cố định của data_sample/ (12 ảnh)
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2 # đạt nếu loss cuối <= 0.2 x loss đầu, như overfit.yaml

@@ -1,0 +1,11 @@
+# Đánh giá method P trên acdc_valid, theo từng điều kiện. PHÉP ĐO: không có ngưỡng đạt/không đạt (như
+# eval_b0_acdc_valid.yaml). Cần --model-ckpt <checkpoint đã train bằng train_p1_weather_consistency.py>.
+name: eval_p1_acdc_valid
+dataset: acdc_valid
+list: splits/acdc_valid.txt
+device: cuda
+dtype: fp32
+batch_size: 1
+log_every: 50
+expected_n_images: 402
+expected_per_condition: {fog: 81, night: 93, rain: 154, snow: 74}

@@ -1,0 +1,10 @@
+# Đánh giá method P trên Cityscapes val (giữ chất lượng điều kiện bình thường so với B0 74.60 mIoU),
+# như eval_b0_cityscapes.yaml. Cần --model-ckpt <checkpoint đã train bằng train_p1_weather_consistency.py>.
+name: eval_p1_cityscapes
+dataset: cityscapes_val
+list: splits/cityscapes_val.txt
+device: cuda
+dtype: fp32
+batch_size: 1              # protocol.md §5: batch 1 khi eval cho mọi phương pháp
+log_every: 50
+expected_n_images: 500

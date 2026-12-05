@@ -28,7 +28,7 @@ eval:
   spread_warn_ratio: 1.5     # lớn nhất / nhỏ nhất > 1,5 thì báo; KHÔNG chạy lại để chọn số đẹp
 
 train:
-  crop: [512, 1024]          # = data.crop_size trong base.yaml (TrainTransform)
+  crop: [384, 768]           # = data.crop_size trong base.yaml (TrainTransform)
   batch_sizes: [2, 4, 8]     # tăng dần, dừng khi OOM
   warmup_steps: 3
   measure_steps: 10

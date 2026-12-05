@@ -9,7 +9,12 @@ data:
   pixel_scale: 255.0     # chia 255 trước khi chuẩn hoá: third_party_ref/transform_cv2.py:153
   mean: [0.3257, 0.3690, 0.3223]   # kênh RGB: third_party_ref/bisenetv2_city.py:17 (thứ tự: transform_cv2.py:144)
   std: [0.2112, 0.2148, 0.2115]    # third_party_ref/bisenetv2_city.py:18
-  crop_size: [512, 1024] # [H, W] crop khi train: third_party_ref/bisenetv2_city.py:16
+  crop_size: [384, 768]  # [H, W] crop khi train. Gốc third_party_ref/bisenetv2_city.py:16 dùng [512, 1024]
+                         # (thiết kế cho GPU server); giảm xuống [384, 768] vì train 2-view (ảnh clean +
+                         # weather cùng lúc, method P của Person B — xem scripts/p1/) ở [512, 1024] bị CUDA
+                         # OOM thật trên RTX 3050 4GB ngay cả batch_size=1 (đo bằng --max-steps trên dữ liệu
+                         # ACDC train thật, không phải --overfit-check vốn chỉ lặp 1 batch cố định nên không
+                         # lộ ra OOM này); [384, 768] đã kiểm ổn định (VRAM đỉnh < 1 GiB ở 2-view batch=1)
   scale_range: [0.25, 2.0]  # scale ngẫu nhiên nhân kích thước ảnh gốc: bisenetv2_city.py:15, transform_cv2.py:50-53
   hflip_p: 0.5           # xác suất lật (viết lại logic thẳng, không theo logic đảo của gốc transform_cv2.py:81: gốc lật khi random >= p, ở đây lật khi random < p)
   color_jitter:          # có trong gốc (transform_cv2.py:180-184, 0.4/0.4/0.4); TẮT mặc định (GIẢ THUYẾT, chưa đo: jitter màu/độ sáng có thể xoá tín hiệu điều kiện thời tiết); công tắc trong config
