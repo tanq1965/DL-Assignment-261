@@ -65,6 +65,12 @@ def maybe_load_bn_stats(net, ec, lg):
     return rel, sha
 
 
+def maybe_load_finetuned(net, ec, lg):
+    """KHUNG RỖNG (pha 1): nạp model.finetuned (tham số B2/B3 đã huấn luyện) nếu config có; trả dict cho
+    metrics.json["model"]["finetuned_params"] hoặc None."""
+    raise NotImplementedError("chưa viết (pha 2)")
+
+
 def condition_counts(rgb_paths):
     cnt = {c: 0 for c in CONDITIONS}
     for p in rgb_paths:
