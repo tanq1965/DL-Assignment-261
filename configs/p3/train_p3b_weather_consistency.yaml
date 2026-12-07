@@ -1,0 +1,47 @@
+# Method P3b (Person B), chính: weather-aug (fog + night) + consistency loss, train trên domain NGUỒN
+# (Cityscapes train CÓ nhãn, splits/cityscapes_train.txt, 2975 ảnh) — KHÔNG dùng ảnh/nhãn ACDC lúc train
+# (xem scripts/p3/train_p3_weather_consistency.py). Đóng băng model.detail + model.segment (backbone
+# pretrain Cityscapes); chỉ train model.bga + model.head + 4 đầu phụ.
+#
+# Cùng weather_cfg/consistency như train_p1_weather_consistency.yaml (P1) để so sánh trực tiếp
+# "augment nguồn" (P3) vs "augment đích" (P1) với cùng cường độ augmentation.
+#
+# lr/epochs/batch_size dưới đây là GIÁ TRỊ BAN ĐẦU, CHƯA ĐƯỢC TUNE — chạy --overfit-check trước, rồi một
+# lần ngắn (--max-steps) trên GPU để ước lượng thời gian/epoch (Cityscapes train lớn hơn ACDC train
+# ~2.5 lần, 2975 vs 1198 ảnh), TRƯỚC khi chốt epochs cho lần chạy dài; chọn trên splits/acdc_valid.txt
+# (ACDC chỉ dùng để eval), không chạm ACDC test.
+name: train_p3b_weather_consistency
+list: splits/cityscapes_train.txt
+expected_n_images: 2975
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2              # 2 ảnh x 2 view (clean+weather) mỗi bước; theo dõi VramGuard trên RTX 3050 4GB
+epochs: 20                 # GIÁ TRỊ BAN ĐẦU: ước lượng lại sau lần chạy ngắn đầu tiên
+log_every: 50
+save_every_epochs: 5       # 0 = tắt; ghi runs/<tên>/model_epoch<k>.pt ngoài model_final.pt cuối cùng
+
+aux_weight: 1.0            # trọng số mỗi đầu phụ, cùng quy ước overfit.yaml
+
+weather:
+  fog:
+    enabled: true
+    t_range: [0.35, 0.8]         # transmission; A (airlight) cố định, xem src/data/p1/weather_aug.py
+    airlight_rgb: [220, 220, 220]
+  night:
+    enabled: true
+    gamma_range: [1.4, 2.4]
+    brightness_range: [0.35, 0.7]
+    contrast_range: [0.55, 0.9]
+
+consistency:
+  kind: mse                # "mse" (mặc định, theo TASKS.md) hoặc "kl"
+  weight: 1.0               # GIÁ TRỊ BAN ĐẦU: chọn trên acdc_valid, không đổi sau khi thấy kết quả test
+
+overfit_check:              # --overfit-check: MỘT batch cố định của data_sample/ (ảnh Cityscapes mẫu)
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2 # đạt nếu loss cuối <= 0.2 x loss đầu, như overfit.yaml

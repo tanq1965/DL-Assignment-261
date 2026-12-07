@@ -1,0 +1,30 @@
+# Method P3c (Person B) — baseline fine-tune Cityscapes train THƯỜNG: không weather augmentation,
+# không consistency loss. Dùng để tách riêng đóng góp của "chỉ fine-tune trên Cityscapes train" trong
+# ablation (B0 -> P3c -> P3a -> P3b, xem scripts/p3/train_p3c_finetune_plain.py).
+# Cùng dữ liệu (splits/cityscapes_train.txt, 2975 ảnh) và cùng chiến lược đóng băng backbone
+# (model.detail + model.segment) như train_p3_weather_consistency.py / P1c, batch_size cùng SỐ ẢNH/bước
+# (không nhân đôi view) để so sánh công bằng số ảnh thấy mỗi bước/epoch.
+#
+# lr/epochs GIÁ TRỊ BAN ĐẦU, CHƯA ĐƯỢC TUNE (giống P1c) — chạy --overfit-check trước, rồi --max-steps
+# để ước lượng thời gian/epoch trên Cityscapes train (2975 ảnh, lớn hơn ACDC train ~2.5 lần) trước khi
+# chốt epochs cho lần chạy dài.
+name: train_p3c_finetune_plain
+list: splits/cityscapes_train.txt
+expected_n_images: 2975
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2

@@ -1,0 +1,34 @@
+# Method P4a (Person B) — Stage 3: tiếp tục fine-tune trên ACDC train (1198 ảnh, có nhãn thật),
+# KHÔNG weather augmentation, KHÔNG consistency loss (chỉ CE(main+aux), giống P1c). Khác P1c ĐÚNG MỘT
+# điểm: khởi tạo từ checkpoint Stage 2 của P4a (đã fine-tune trên Cityscapes train + RandomWeather),
+# không khởi tạo từ checkpoint B0 gốc. Mọi hyperparameter khác (lr, weight_decay, batch_size, aux_weight)
+# copy nguyên từ configs/p1/train_p1c_finetune_plain.yaml để so sánh công bằng.
+#
+# init_ckpt: điền sau khi đã chạy Stage 2 (= chạy configs/p3/train_p3a_weather_noconsistency.yaml, xem
+# docs/P4A_PLAN.md) và chọn checkpoint tốt nhất bằng scripts/p4/select_best_stage2_checkpoint.py
+# (tiêu chí: mIoU tổng cao nhất trên acdc_valid). Đường dẫn tương đối so với gốc repo.
+#
+# lr/epochs GIÁ TRỊ BAN ĐẦU (copy P1c), CHƯA ĐƯỢC TUNE cho Stage 3 — chạy --overfit-check trước, rồi
+# --max-steps để đo lại thời gian/epoch TRƯỚC khi chốt epochs cho lần chạy dài (model khởi tạo khác P1c
+# nên tốc độ hội tụ có thể khác, dù kiến trúc/freeze giống nhau nên thời gian/bước phải tương đương P1c).
+name: train_p4a_stage3_acdc_finetune
+init_ckpt: runs/train_p3a_weather_noconsistency_20261206_201633/model_epoch10.pt  # chọn theo mIoU acdc_valid cao nhất (26.67), xem docs/P4A_PLAN.md
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2
