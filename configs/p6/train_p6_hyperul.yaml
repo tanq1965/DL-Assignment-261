@@ -1,0 +1,56 @@
+# Method P6 (Hyperbolic Uncertainty Loss, phỏng theo Chen et al. "Hyperbolic Uncertainty Aware Semantic
+# Segmentation", IEEE T-ITS 2023/2024, DOI 10.1109/TITS.2023.3312290 — refer/nbnfioulu-202311303447.pdf,
+# test trực tiếp trên BiSeNetV2+ACDC trong paper gốc).
+#
+# REVISED 2026-12-07: P6 = P5 + HyperUL (KHÔNG PHẢI P4a + HyperUL như thiết kế ban đầu) — xem
+# docs/P6_PLAN.md và scripts/p6/train_p6_hyperul.py. MỞ RỘNG configs/p5/train_p5_semantic_unfreeze.yaml
+# đúng MỘT điểm: thay CE(đầu chính) bằng HyperUL(đầu chính); đầu phụ (aux) vẫn CE thường. Mọi thứ khác
+# COPY NGUYÊN từ configs/p5/train_p5_semantic_unfreeze.yaml (KHÔNG dùng bản 40-epoch): cùng init_ckpt,
+# cùng chiến lược đóng băng (Detail Branch đóng băng, Semantic Branch HOÀN TOÀN trainable, BN running
+# stats đông cứng ở CẢ HAI nhánh backbone), cùng lr_semantic/lr_head/batch_size/aux_weight/
+# save_every_epochs/seed (seed=42 ở configs/base.yaml). epochs=20 (KHÔNG PHẢI 40) để P6 so sánh có kiểm
+# soát với P5-20 (cùng training budget) — P5-40 chỉ dùng làm tham chiếu, không phải baseline cho P6.
+#
+# init_ckpt: PHẢI là đúng checkpoint Stage 2 (= P3a epoch10) mà P5 dùng —
+# scripts/p6/train_p6_hyperul.py đối chiếu sha256 với init_ckpt khai trong
+# configs/p5/train_p5_semantic_unfreeze.yaml lúc chạy, DỪNG nếu lệch.
+init_ckpt: runs/train_p3a_weather_noconsistency_20261206_201633/model_epoch10.pt  # == init_ckpt của configs/p5/train_p5_semantic_unfreeze.yaml (P3a epoch10, mIoU 26.67 acdc_valid)
+name: train_p6_hyperul
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+# 2 param group, giống P5 (giữ tỉ lệ 1:10):
+lr_semantic: 1.0e-5  # Semantic Branch (model.segment) — mở trainable, lr THẤP để không phá vỡ đặc trưng pretrained
+lr_head: 1.0e-4      # BGA + segmentation head + auxiliary heads
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 20  # cố ý KHÁC P5 (40) để giữ so sánh có kiểm soát với P5-20 (cùng training budget) — xem CLAUDE.md §7
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+# HyperUL (xem src/engine/p6/losses.py + docs/P6_PLAN.md cho công thức/đơn giản hoá/diễn giải Eq. 13):
+# giữ nguyên hyperparameter của thiết kế ban đầu — đã review lại công thức so với Chen et al. (Eq. 9-14)
+# khi revise P6 sang nền P5, KHÔNG phát hiện lỗi đúng/sai cần sửa, chỉ cô lập thêm biến "chiến lược đóng
+# băng" (đã do P5 làm) nên hyperparameter loss không đổi.
+#   t   : hyperparameter uncertainty weight uw_x = 1/log(t+d), mặc định paper = e ≈ 2.718281828
+#   h_r : tỉ lệ OHUEM trong (0, 1]; 1.0 = giữ MỌI pixel (chỉ soft-weight theo uncertainty, KHÔNG prune
+#         cứng) — chọn làm mặc định để cô lập đúng MỘT thay đổi (uncertainty weighting) so với P5; thử
+#         h_r < 1 (OHUEM cứng hơn) là ablation PHỤ, không bắt buộc cho lần chạy chính (CLAUDE.md: chỉ 1
+#         lần train đầy đủ do hạn chế GPU/deadline).
+#   c   : độ cong Poincaré Ball của paper gốc — KHÔNG dùng trong code (xem docstring module
+#         src/engine/p6/losses.py: c triệt tiêu toán học khi base point = gốc, chỉ giữ ở đây để đối
+#         chiếu minh bạch với paper khi viết báo cáo, không ảnh hưởng kết quả).
+hyperul:
+  t: 2.718281828
+  h_r: 1.0
+  c: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2

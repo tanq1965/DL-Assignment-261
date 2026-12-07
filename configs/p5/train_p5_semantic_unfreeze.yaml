@@ -1,0 +1,50 @@
+# Method P5 (câu hỏi nghiên cứu: đóng băng CẢ backbone có hạn chế domain adaptation không, đặc biệt ở
+# night?) — MỞ RỘNG P4a Stage 3 đúng MỘT điểm: Semantic Branch (model.segment) HOÀN TOÀN trainable thay
+# vì đóng băng. Mọi thứ khác COPY NGUYÊN từ configs/p4/train_p4a_stage3_acdc_finetune.yaml: cùng dữ liệu
+# (splits/acdc_train.txt, 1198 ảnh), cùng batch_size/epochs/aux_weight/log_every/save_every_epochs/seed
+# (seed=42 ở configs/base.yaml, không khai lại ở đây), cùng overfit_check. KHÔNG weather augmentation,
+# KHÔNG consistency loss, KHÔNG kiến trúc mới — chỉ đổi chiến lược đóng băng + learning rate.
+#
+# init_ckpt: PHẢI là đúng checkpoint Stage 2 (= P3a epoch10) mà P4a Stage 3 dùng, KHÔNG PHẢI checkpoint
+# P4a cuối cùng (xem bảng mục 3 CLAUDE.md P5: "P5 must initialize from exactly the same P3a checkpoint
+# used by P4a Stage 3, NOT from the final P4a checkpoint"). scripts/p5/train_p5_semantic_unfreeze.py đối
+# chiếu sha256 với init_ckpt khai trong configs/p4/train_p4a_stage3_acdc_finetune.yaml lúc chạy, DỪNG nếu
+# lệch -> không cần tin tưởng mù vào comment này.
+#
+# Đóng băng (xem docs/P5_PLAN.md):
+#   Detail Branch       : đóng băng (requires_grad=False), BN running stats đông cứng  (giống P4a)
+#   Semantic Branch      : HOÀN TOÀN trainable (requires_grad=True, cả affine BN)        (KHÁC P4a)
+#   BN running stats     : đông cứng ở CẢ HAI nhánh backbone (detail + segment)          (KHÁC P4a chỉ ở việc segment vẫn train affine)
+#   BGA / head / aux     : trainable                                                     (giống P4a)
+#
+# Learning rate riêng theo nhóm tham số, giữ tỉ lệ 1:10 (giống ratio ngụ ý giữa lr=1e-4 cũ của P4a và lr
+# thấp hơn cho phần mới mở ra):
+#   lr_semantic : 1e-5  (Semantic Branch, mới mở trainable — lr THẤP để không phá vỡ đặc trưng pretrained)
+#   lr_head     : 1e-4  (BGA + segmentation head + auxiliary heads — CÙNG giá trị lr của P4a)
+#   Detail Branch không có trong optimizer (requires_grad=False).
+name: train_p5_semantic_unfreeze
+init_ckpt: runs/train_p3a_weather_noconsistency_20261206_201633/model_epoch10.pt  # == init_ckpt của configs/p4/train_p4a_stage3_acdc_finetune.yaml (P3a epoch10, mIoU 26.67 acdc_valid)
+list: splits/acdc_train.txt
+expected_n_images: 1198
+device: cuda
+
+optimizer: AdamW
+lr_semantic: 1.0e-5
+lr_head: 1.0e-4
+weight_decay: 1.0e-4
+batch_size: 2
+epochs: 40  # 2026-12-07: tăng từ 20 lên 40 — lần chạy 20 epoch (runs/train_p5_semantic_unfreeze_20261207_125017/,
+            # xem docs/HANDOFF_P5_to_C.md) cho mIoU acdc_valid tăng ĐƠN ĐIỆU hết epoch 20 (42.15->46.33->47.98->49.35),
+            # chưa thấy dấu hiệu overfit -> thử train thêm xem có tiếp tục tăng hay bắt đầu giảm/bão hoà.
+            # VƯỢT quy ước "chỉ 1 lần train đầy đủ/method" ban đầu (CLAUDE.md) — quyết định của người dùng,
+            # không phải do overfit-check/timing đo lại (không cần đo lại: cơ chế mỗi bước không đổi theo epochs).
+log_every: 50
+save_every_epochs: 5
+
+aux_weight: 1.0
+
+overfit_check:
+  batch_size: 2
+  steps: 300
+  log_every: 10
+  loss_ratio_threshold: 0.2
