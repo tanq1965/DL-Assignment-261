@@ -1,0 +1,25 @@
+# Đánh giá CUỐI CÙNG, MỘT LẦN DUY NHẤT, trên ACDC val CHÍNH THỨC (406 ảnh) — không phải
+# splits/acdc_valid.txt (402 ảnh, validation NỘI BỘ của nhóm, tách từ ACDC train, dùng để chọn
+# cấu hình/checkpoint suốt dự án) và KHÔNG PHẢI ACDC benchmark test set (2.000 ảnh, không có nhãn
+# công khai, chỉ nộp online — dự án KHÔNG đánh giá trên đó, không có cách tính mIoU offline).
+#
+# list: splits/acdc_val_official_406.txt — sinh bởi scripts/make_acdc_official_val_list.py (đọc
+# data_lists/rgb_anon_trainvaltest.txt, lọc split=='val'). Đã verify: 406 ảnh, đúng số theo điều kiện
+# (fog 100, night 106, rain 100, snow 100), KHÔNG trùng đường dẫn ảnh với acdc_train.txt/acdc_valid.txt
+# (0 overlap). 139/406 ảnh có CÙNG ID lần quay (scene) với acdc_train.txt — đã biết, tài liệu hoá ở
+# splits/acdc_split_summary.md (lý do acdc_test_clean.txt chỉ giữ 267/406 ảnh "sạch" theo scene).
+#
+# BẮT BUỘC chạy với --allow-test (xem scripts/p1/eval_p1_weather_consistency.py) — không có cờ này,
+# guard ACDC sẽ chặn (TestSetAccessError), đúng thiết kế "chỉ chặn vô tình, không chống cố ý"
+# (docs/protocol.md). CHỈ chạy MỘT LẦN cho mỗi checkpoint ĐÃ ĐƯỢC CHỌN trước đó (không chọn lại
+# checkpoint dựa trên kết quả ở đây — xem docs/HANDOFF_FINAL_to_C.md).
+name: eval_official_acdc_val406
+dataset: acdc_valid
+root_key: acdc_test_root  # KHÁC acdc_trainval_root (train/valid nội bộ) — xem configs/paths_local.yaml
+list: splits/acdc_val_official_406.txt
+device: cuda
+dtype: fp32
+batch_size: 1
+log_every: 50
+expected_n_images: 406
+expected_per_condition: {fog: 100, night: 106, rain: 100, snow: 100}

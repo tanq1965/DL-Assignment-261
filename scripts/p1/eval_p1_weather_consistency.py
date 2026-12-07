@@ -14,7 +14,11 @@ eval_model.py (HANDOFF §3) để scripts/analyze_findings.py và công cụ c�
 thêm `model_ckpt`/`model_ckpt_sha256` cho trọng số ĐÃ TRAIN của P được nạp để suy luận.
 
 single-scale, không flip, batch 1, fp32, TF32 tắt, cudnn.benchmark=False (src/engine/runtime.py), eval_size
-từ configs/base.yaml (native -> predict_labels(input_size=None)). Guard ACDC giữ nguyên, không allow_test.
+từ configs/base.yaml (native -> predict_labels(input_size=None)). Guard ACDC giữ nguyên MẶC ĐỊNH (không
+allow_test). Cờ `--allow-test` (mặc định False, PHẢI truyền tay) chỉ dùng cho đánh giá cuối cùng, MỘT
+LẦN, trên ACDC val chính thức (406 ảnh, `splits/acdc_val_official_406.txt` — KHÔNG PHẢI ACDC benchmark
+test set 2.000 ảnh không nhãn công khai) — xem `configs/final/eval_official_acdc_val406.yaml`,
+`docs/HANDOFF_FINAL_to_C.md`. Không dùng cờ này cho việc chọn cấu hình/checkpoint thường ngày.
 """
 import argparse
 import sys
@@ -65,10 +69,11 @@ def summarize_cm(cm):
     return {"miou": r["miou"], "iou": r["iou"], "n_classes_in_mean": r["n_classes_in_mean"], "pixel_acc": r["pixel_acc"]}
 
 
-def run_acdc(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info):
-    root = paths["acdc_trainval_root"]
+def run_acdc(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info, allow_test=False):
+    root = paths[ec.get("root_key", "acdc_trainval_root")]
     lst = ROOT / ec["list"]
-    ds = ACDCDataset(root, lst, cfg["data"], "eval", seed=cfg["seed"], ignore_label=cfg["ignore_label"])
+    ds = ACDCDataset(root, lst, cfg["data"], "eval", seed=cfg["seed"], ignore_label=cfg["ignore_label"],
+                      allow_test=allow_test)
     listing = [l.strip() for l in lst.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert ds.rgb_paths == listing, "thứ tự ds.rgb_paths khác thứ tự dòng trong list"
     cnt = condition_counts(ds.rgb_paths)
@@ -127,6 +132,7 @@ def run_acdc(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info):
                               "confusion_matrix": cms[c].mat.tolist()} for c in CONDITIONS},
         "total_sec": total, "model_sec": t_model, **mem,
         "confusion_matrix": cm.mat.tolist(), "runtime": cfg["runtime"], "verdict": None,
+        "allow_test": allow_test,
     })
 
 
@@ -177,6 +183,10 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--dataset", required=True, choices=["cityscapes_val", "acdc_valid"])
     ap.add_argument("--model-ckpt", required=True, help="trọng số ĐÃ TRAIN của P (model_final.pt)")
+    ap.add_argument("--allow-test", action="store_true",
+                    help="CHỈ dùng cho đánh giá cuối cùng trên ACDC val chính thức (406 ảnh, MỘT LẦN "
+                         "duy nhất) — mặc định False, không dùng cho việc chọn cấu hình/checkpoint "
+                         "thường ngày (xem docs/protocol.md, docs/HANDOFF_FINAL_to_C.md).")
     a = ap.parse_args()
     ec = load_config(a.config)
     assert ec["dataset"] == a.dataset, f"config dành cho {ec['dataset']}, không phải {a.dataset}"
@@ -206,8 +216,11 @@ def main():
         "model_ckpt": a.model_ckpt, "model_ckpt_sha256": model_ckpt_sha,
         "bn_stats": None, "bn_stats_sha256": None,
     }
+    if a.allow_test:
+        lg.log("CẢNH BÁO: --allow-test được truyền — đang nạp dữ liệu thuộc tập test (ACDC val chính "
+               "thức). Chỉ hợp lệ cho đánh giá cuối cùng, một lần.")
     if a.dataset == "acdc_valid":
-        return run_acdc(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info)
+        return run_acdc(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info, allow_test=a.allow_test)
     return run_cityscapes(ec, cfg, paths, lg, net, input_size, dev, model_ckpt_info)
 
 
