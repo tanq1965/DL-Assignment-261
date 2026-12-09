@@ -1,0 +1,11 @@
+# Lưới dò LR 20 epoch: mỗi phương pháp LR {1e-3, 3e-3, 1e-2} x seed {0, 1, 2} = 18 lần chạy. Dùng chung thư mục
+# train_out_dir/e20 với train_grid_b2b3_e20.yaml, nên 6 run LR 1e-3 đã xong được dùng lại. Chọn LR ở --summarize.
+mode: full
+methods: [b2, b3]
+lrs: [1.0e-3, 3.0e-3, 1.0e-2]
+seeds: [0, 1, 2]
+lr_tie: 0.001
+out_subdir: e20             # một tên thư mục con trong train_out_dir
+config:
+  b2: configs/train_b2_e20.yaml
+  b3: configs/train_b3_e20.yaml

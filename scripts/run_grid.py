@@ -8,10 +8,12 @@ mode full (mặc định): mỗi phương pháp LR x seed (12 lần chạy); run
 --summarize: trung bình best_valid_miou của các seed theo LR, chênh <= lr_tie thì chọn LR nhỏ hơn; thiếu run thì không chọn.
 mode d025: pha 1 seed đầu ở mọi LR; pha 2 chọn LR theo mIoU valid của seed đó (cùng luật hoà) rồi chạy các seed còn lại.
 Mỗi run có tên cố định (finetune.run_id) trong train_out_dir: final.json -> bỏ qua; last.pt -> resume; không có -> mới.
-Ba seed của một phương pháp phải chạy trên cùng một loại GPU (so theo tên GPU).
+Khoá out_subdir của file lưới (nếu có): các run nằm ở train_out_dir/<out_subdir>/<run_id>, tách khỏi lưới khác.
+Ba seed của một phương pháp phải chạy trên cùng một loại GPU (so theo tên GPU, trong cùng thư mục run).
 """
 import argparse
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -32,10 +34,20 @@ def grid_runs(g, mode):
     raise ValueError(f"mode không hỗ trợ: {mode!r}")
 
 
+def grid_out_dir(train_out_dir, g):
+    """Thư mục chứa run của lưới: theo khoá out_subdir của lưới (nếu có), cùng luật với train_head.out_root."""
+    import train_head as TH
+    return TH.out_root(train_out_dir, g.get("out_subdir"))
+
+
 def choose_lr(results, tie=0.001):
-    """results {lr: mIoU}. LR có mIoU cao nhất; các LR kém hơn mức tốt nhất không quá `tie` coi là hoà, chọn LR nhỏ nhất."""
-    best = max(results.values())
-    return min(lr for lr, v in results.items() if best - v <= tie)
+    """results {lr: mIoU}. LR có mIoU cao nhất; các LR kém hơn mức tốt nhất không quá `tie` coi là hoà, chọn LR nhỏ nhất.
+    LR có mIoU None hoặc không hữu hạn bị loại; không còn LR nào thì trả None."""
+    finite = {lr: v for lr, v in results.items() if v is not None and math.isfinite(v)}
+    if not finite:
+        return None
+    best = max(finite.values())
+    return min(lr for lr, v in finite.items() if best - v <= tie)
 
 
 def run_status(out_dir, rid):
@@ -63,6 +75,9 @@ def phase2_runs(g, out_dir, method, log):
             return []
         res[float(lr)] = float(f["best_valid_miou"])
     lr = choose_lr(res, g.get("lr_tie", 0.001))
+    if lr is None:
+        log(f"{method}: mọi LR đều có mIoU không hữu hạn, không chọn LR")
+        return []
     log(f"{method}: chọn LR={FT.format_lr(lr)} theo mIoU valid của seed {s0} "
         f"({', '.join(f'{FT.format_lr(k)}: {v:.6f}' for k, v in res.items())}; hoà trong {g.get('lr_tie', 0.001)} chọn LR nhỏ hơn)")
     return [(method, lr, int(s)) for s in g["seeds"][1:]]
@@ -79,7 +94,8 @@ def check_same_machine(out_dir, method, gpu_name):
 
 def summarize(out_dir, method, lrs, seeds, tie):
     """Tổng hợp mode full: theo LR, trung bình và độ lệch chuẩn mẫu (ddof=1) của best_valid_miou qua các seed.
-    Thiếu run nào thì liệt kê ở "missing" và không chọn LR (chosen_lr = None)."""
+    Thiếu run nào thì liệt kê ở "missing" và không chọn LR (chosen_lr = None). LR có seed không hữu hạn: mean, std
+    và giá trị đó trong "mious" là None (để output là JSON chuẩn), LR đó không được chọn."""
     per_lr, missing = {}, []
     for lr in lrs:
         mious = []
@@ -90,9 +106,10 @@ def summarize(out_dir, method, lrs, seeds, tie):
                 missing.append(rid)
             else:
                 mious.append(float(f["best_valid_miou"]))
-        per_lr[float(lr)] = {"mious": mious, "n": len(mious),
-                             "mean": statistics.fmean(mious) if mious else None,
-                             "std": statistics.stdev(mious) if len(mious) >= 2 else None}
+        ok = all(math.isfinite(m) for m in mious)
+        per_lr[float(lr)] = {"mious": [m if math.isfinite(m) else None for m in mious], "n": len(mious),
+                             "mean": statistics.fmean(mious) if mious and ok else None,
+                             "std": statistics.stdev(mious) if len(mious) >= 2 and ok else None}
     chosen = None if missing else choose_lr({lr: v["mean"] for lr, v in per_lr.items()}, tie)
     return {"method": method, "ddof": 1, "per_lr": per_lr, "missing": missing, "chosen_lr": chosen, "tie": tie}
 
@@ -114,7 +131,7 @@ def main():
     paths = load_paths("local")
     if "train_out_dir" not in paths:
         raise SystemExit("DỪNG: configs/paths_local.yaml thiếu khoá train_out_dir (thư mục NGOÀI repo)")
-    out_dir = Path(paths["train_out_dir"])
+    out_dir = grid_out_dir(paths["train_out_dir"], g)
     methods = [m for m in g["methods"] if a.only in (None, m)]
     if a.summarize:
         for m in methods:
@@ -134,7 +151,7 @@ def main():
             print(f"{rid}: đã xong, bỏ qua")
             return
         check_same_machine(out_dir, method, gpu)
-        TH.run_training(ROOT / g["config"][method], lr=lr, seed=seed)
+        TH.run_training(ROOT / g["config"][method], lr=lr, seed=seed, out_subdir=g.get("out_subdir"))
 
     for r in runs:
         do(*r)

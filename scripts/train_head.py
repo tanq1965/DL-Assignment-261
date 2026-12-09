@@ -5,7 +5,8 @@ configs/train_b2.yaml, configs/train_b3.yaml.
   python -X utf8 scripts/train_head.py --config configs/train_b3.yaml --overfit-one-batch  # kiểm overfit một batch (ngưỡng ghi trước)
   python -X utf8 scripts/train_head.py --config configs/train_b2.yaml --max-steps 50       # đo giây/bước, bộ nhớ
 
-Trạng thái bền của mỗi lần chạy (last.pt, best_params.pt, final.json, eval_eNN.json) ở train_out_dir/<run_id>/ (NGOÀI
+Trạng thái bền của mỗi lần chạy (last.pt, best_params.pt, final.json, eval_eNN.json) ở train_out_dir/<run_id>/, hoặc
+train_out_dir/<out_subdir>/<run_id>/ khi dùng --out-subdir (NGOÀI
 repo, khoá train_out_dir trong configs/paths_local.yaml). Mỗi lần gọi có thêm log runs/<tên>_<thời gian>/ như eval_model.py.
 Chỉ dùng splits/acdc_train.txt và splits/acdc_valid.txt; guard tập test của ACDCDataset giữ nguyên (allow_test=False).
 """
@@ -56,6 +57,24 @@ def runtime_versions():
     return v
 
 
+def out_root(train_out_dir, out_subdir=None):
+    """Thư mục chứa các run: train_out_dir, hoặc train_out_dir/out_subdir. out_subdir phải là MỘT tên thư mục con
+    (không rỗng, không ".", "..", không có dấu phân cách đường dẫn hay ":", không tuyệt đối); sai thì ValueError.
+    Chỉ tính đường dẫn, không tạo thư mục."""
+    base = Path(train_out_dir)
+    if out_subdir is None:
+        return base
+    s = out_subdir
+    if (not isinstance(s, str) or s in ("", ".", "..") or "/" in s or "\\" in s or ":" in s or Path(s).is_absolute()):
+        raise ValueError(f"out_subdir không hợp lệ: {out_subdir!r} (cần một tên thư mục con, ví dụ 'e20')")
+    return base / s
+
+
+def run_dir_for(train_out_dir, method, lr, seed, out_subdir=None):
+    """Thư mục trạng thái của một lần chạy: out_root(...)/<run_id>."""
+    return out_root(train_out_dir, out_subdir) / FT.run_id(method, lr, seed)
+
+
 def overfit_batch_indices(n_images, batch_size, seed):
     return sorted(random.Random(seed).sample(range(n_images), batch_size))
 
@@ -98,7 +117,7 @@ def _guard(cfg, dev, lg):
 
 
 # ---------------------------------------------------------------- huấn luyện một lần chạy
-def run_training(config_path, lr=None, seed=None, stop_after_epoch=None):
+def run_training(config_path, lr=None, seed=None, stop_after_epoch=None, out_subdir=None):
     import eval_model as EM
     from src.data.acdc_listing import CONDITIONS
     from src.engine.metrics import ConfusionMatrix
@@ -108,7 +127,7 @@ def run_training(config_path, lr=None, seed=None, stop_after_epoch=None):
     method = ac["method"]
     if "train_out_dir" not in paths:
         raise SystemExit("DỪNG: configs/paths_local.yaml thiếu khoá train_out_dir (thư mục NGOÀI repo)")
-    run_dir = Path(paths["train_out_dir"]) / FT.run_id(method, lr, seed)
+    run_dir = run_dir_for(paths["train_out_dir"], method, lr, seed, out_subdir)
     lg.log(f"run_dir={run_dir}")
     train_ds = _train_ds(ac, cfg, paths, seed)
     valid_ds = build_dataset(paths["acdc_trainval_root"], ROOT / ac["valid_list"], cfg["data"], "eval", cfg["seed"])
@@ -245,13 +264,14 @@ def main():
     g.add_argument("--overfit-one-batch", action="store_true")
     g.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--stop-after-epoch", type=int, default=None, help="dừng sau epoch này (kiểm resume)")
+    ap.add_argument("--out-subdir", default=None, help="thư mục con trong train_out_dir cho lần huấn luyện (không dùng cho đo/overfit)")
     a = ap.parse_args()
     if a.overfit_one_batch:
         raise SystemExit(0 if run_overfit(a.config, a.lr, a.seed) else 4)
     if a.max_steps is not None:
         run_measure(a.config, a.max_steps, a.lr, a.seed)
         return
-    run_training(a.config, a.lr, a.seed, a.stop_after_epoch)
+    run_training(a.config, a.lr, a.seed, a.stop_after_epoch, out_subdir=a.out_subdir)
 
 
 if __name__ == "__main__":

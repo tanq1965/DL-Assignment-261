@@ -1,0 +1,11 @@
+# Lưới 20 epoch, chỉ LR 1e-3: mỗi phương pháp seed {0, 1, 2} = 6 lần chạy. Ghi vào train_out_dir/e20/<run_id>, KHÔNG đụng
+# các run 16 epoch ở train_out_dir/<run_id>. mode full: runner chỉ chạy, không chọn LR (lưới này chỉ có một LR).
+mode: full
+methods: [b2, b3]
+lrs: [1.0e-3]
+seeds: [0, 1, 2]
+lr_tie: 0.001
+out_subdir: e20             # một tên thư mục con trong train_out_dir
+config:
+  b2: configs/train_b2_e20.yaml
+  b3: configs/train_b3_e20.yaml
