@@ -5,7 +5,7 @@ nguyên); lúc sinh kiểm lại bằng YAML rằng mọi khoá khác y hệt, s
   python -X utf8 scripts/make_export_eval_configs.py --worktree ../wt_final --ids b2_lr1e-3_s0 b1_adabn_exact
 
 Nguồn (trong worktree): configs/p1/eval_p1_acdc_valid.yaml, configs/final/eval_official_acdc_val406.yaml,
-configs/final/eval_test_clean267.yaml. Ra: <worktree>/configs/final/generated/<tiền_tố>_<id>.yaml. Không ghi đè.
+configs/final/eval_test_clean267.yaml, và (chỉ khi --kinds cityscapes) configs/p1/eval_p1_cityscapes.yaml. Ra: <worktree>/configs/final/generated/<tiền_tố>_<id>.yaml. Không ghi đè.
 Chỉ tạo file; không đọc dữ liệu ảnh, không chạy eval.
 """
 import argparse
@@ -22,7 +22,9 @@ SOURCES = {                      # tiền tố tên -> config gốc (tương đ�
     "valid": "configs/p1/eval_p1_acdc_valid.yaml",
     "test406": "configs/final/eval_official_acdc_val406.yaml",
     "testclean267": "configs/final/eval_test_clean267.yaml",
+    "cityscapes": "configs/p1/eval_p1_cityscapes.yaml",
 }
+DEFAULT_KINDS = ("valid", "test406", "testclean267")     # mặc định như trước; cityscapes phải chọn bằng --kinds
 NAME_RE = re.compile(r"^(name:[ \t]*)([^\s#]+)", re.MULTILINE)
 SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
 
@@ -48,13 +50,18 @@ def render_config(src, new_name):
     return out
 
 
-def generate(worktree, ids):
-    """Ghi 3 config cho mỗi id vào <worktree>/configs/final/generated/. Kiểm mọi thứ (nguồn, ghi đè) TRƯỚC khi ghi."""
+def generate(worktree, ids, kinds=DEFAULT_KINDS):
+    """Ghi một config cho mỗi (id, loại) vào <worktree>/configs/final/generated/ (mặc định 3 loại: valid, test406,
+    testclean267). Kiểm mọi thứ (loại, nguồn, ghi đè) TRƯỚC khi ghi."""
+    for k in kinds:
+        if k not in SOURCES:
+            raise ValueError(f"loại config không hỗ trợ: {k!r} (có: {', '.join(SOURCES)})")
     wt = Path(worktree)
     gen = wt / "configs" / "final" / "generated"
     plan = []
     for i in ids:
-        for pre, rel in SOURCES.items():
+        for pre in kinds:
+            rel = SOURCES[pre]
             dst = gen / f"{pre}_{i}.yaml"
             if dst.exists():
                 raise FileExistsError(f"từ chối ghi đè {dst}")
@@ -70,8 +77,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--worktree", required=True)
     ap.add_argument("--ids", nargs="+", required=True)
+    ap.add_argument("--kinds", nargs="+", default=list(DEFAULT_KINDS), choices=list(SOURCES),
+                    help="loại config cần sinh (mặc định: valid test406 testclean267)")
     a = ap.parse_args(argv)
-    for p in generate(a.worktree, a.ids):
+    for p in generate(a.worktree, a.ids, a.kinds):
         print(p)
 
 

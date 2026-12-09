@@ -262,3 +262,53 @@ def test_generate_refuses_overwrite(tmp_path):
     MC.generate(wt, ["b1_adabn_exact"])
     with pytest.raises(FileExistsError):
         MC.generate(wt, ["b1_adabn_exact"])
+
+
+# ---------------------------------------------------------------- loại config cityscapes (--kinds)
+CITY_TXT = "# cityscapes\nname: eval_p1_cityscapes\ndataset: cityscapes_val\nlist: splits/cityscapes_val.txt\nexpected_n_images: 500\n"
+
+
+def make_wt(tmp_path, with_city=True):
+    wt = tmp_path / "wt"
+    (wt / "configs" / "final").mkdir(parents=True)
+    (wt / "configs" / "p1").mkdir(parents=True)
+    (wt / "configs" / "p1" / "eval_p1_acdc_valid.yaml").write_text(VALID_TXT, encoding="utf-8")
+    (wt / "configs" / "final" / "eval_official_acdc_val406.yaml").write_text(T406_TXT, encoding="utf-8")
+    (wt / "configs" / "final" / "eval_test_clean267.yaml").write_text("name: t\ndataset: acdc_valid\n", encoding="utf-8")
+    if with_city:
+        (wt / "configs" / "p1" / "eval_p1_cityscapes.yaml").write_text(CITY_TXT, encoding="utf-8")
+    return wt
+
+
+def test_generate_default_kinds_unchanged_and_needs_no_cityscapes_source(tmp_path):
+    wt = make_wt(tmp_path, with_city=False)
+    written = MC.generate(wt, ["b1_adabn_exact"])
+    assert sorted(p.name for p in written) == ["test406_b1_adabn_exact.yaml", "testclean267_b1_adabn_exact.yaml",
+                                               "valid_b1_adabn_exact.yaml"]
+
+
+def test_generate_kinds_cityscapes_only_differs_in_name(tmp_path):
+    wt = make_wt(tmp_path)
+    ids = ["b2_lr3e-3_s0", "b1_adabn_exact"]
+    written = MC.generate(wt, ids, kinds=["cityscapes"])
+    assert sorted(p.name for p in written) == ["cityscapes_b1_adabn_exact.yaml", "cityscapes_b2_lr3e-3_s0.yaml"]
+    src = load_config(wt / "configs" / "p1" / "eval_p1_cityscapes.yaml")
+    for i in ids:
+        out = load_config(wt / "configs" / "final" / "generated" / f"cityscapes_{i}.yaml")
+        assert out["name"] == f"cityscapes_{i}"
+        assert {k: v for k, v in out.items() if k != "name"} == {k: v for k, v in src.items() if k != "name"}
+    assert "# cityscapes" in (wt / "configs" / "final" / "generated" / "cityscapes_b1_adabn_exact.yaml").read_text(encoding="utf-8")
+
+
+def test_generate_kinds_does_not_touch_existing_other_kinds(tmp_path):
+    wt = make_wt(tmp_path)
+    MC.generate(wt, ["b1_adabn_exact"])                     # 3 loại cũ đã có
+    MC.generate(wt, ["b1_adabn_exact"], kinds=["cityscapes"])   # thêm loại mới, không đụng file cũ
+    with pytest.raises(FileExistsError):
+        MC.generate(wt, ["b1_adabn_exact"], kinds=["cityscapes"])
+
+
+def test_generate_rejects_unknown_kind(tmp_path):
+    wt = make_wt(tmp_path)
+    with pytest.raises(ValueError):
+        MC.generate(wt, ["b1_adabn_exact"], kinds=["test_secret"])
